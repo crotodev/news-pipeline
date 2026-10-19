@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:news-pipeline:analytics:v1:event",
   "title": "Pipeline telemetry event, v1",
-  "description": "Maximum encoded event is 65536 UTF-8 bytes; finite JSON numbers and error preview byte limits require runtime validation.",
+  "description": "Maximum encoded event is 65536 UTF-8 bytes; finite JSON numbers and error preview byte limits require runtime validation. Runtime validation limits nesting to 32 object/array levels including the root.",
   "type": "object",
   "required": [
     "schema_version",

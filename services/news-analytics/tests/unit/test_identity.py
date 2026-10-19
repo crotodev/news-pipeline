@@ -339,3 +339,50 @@ def test_exact_wire_limit_is_not_reinterpreted_after_number_normalization():
     wire = json.dumps(event, separators=(",", ":")).replace('"processed_rows_per_second":1.2', '"processed_rows_per_second":1e2')
     assert len(wire.encode("utf-8")) == 65536
     assert validate_event(wire)["payload"]["processed_rows_per_second"] == 100.0
+
+
+@pytest.mark.parametrize("input_type", ["dict", "wire"])
+@pytest.mark.parametrize("container", ["array", "object"])
+@pytest.mark.parametrize("depth", [31, 32])
+def test_nesting_limit_accepts_the_last_permitted_container(input_type, container, depth):
+    event = fixture("sink-failed.json")
+    nested = 0
+    for _ in range(depth - 2):  # Root object and payload object consume two levels.
+        nested = [nested] if container == "array" else {"value": nested}
+    event["payload"]["extension"] = nested
+    value = event if input_type == "dict" else json.dumps(event)
+    assert validate_event(value)["kind"] == "sink.failed"
+
+
+@pytest.mark.parametrize("input_type", ["dict", "wire"])
+@pytest.mark.parametrize("container", ["array", "object"])
+@pytest.mark.parametrize("depth", [33, 202, 2002])
+def test_nesting_limit_rejects_excess_depth_as_value_error(input_type, container, depth):
+    event = fixture("sink-failed.json")
+    if input_type == "dict":
+        nested = 0
+        for _ in range(depth - 2):
+            nested = [nested] if container == "array" else {"value": nested}
+        event["payload"]["extension"] = nested
+        value = event
+    else:
+        event["payload"]["extension"] = "NESTING_SENTINEL"
+        opening, closing = ("[", "]") if container == "array" else ('{"value":', "}")
+        encoded = opening * (depth - 2) + "0" + closing * (depth - 2)
+        value = json.dumps(event).replace('"NESTING_SENTINEL"', encoded)
+        assert len(value.encode("utf-8")) < 65536
+    with pytest.raises(ValueError, match="nesting"):
+        validate_event(value)
+
+
+@pytest.mark.parametrize("depth", [32, 33, 2002])
+def test_article_nesting_uses_the_same_controlled_boundary(depth):
+    nested = 0
+    for _ in range(depth - 1):
+        nested = [nested]
+    article = {"additional": nested}
+    if depth == 32:
+        assert validate_article(article) is article
+    else:
+        with pytest.raises(ValueError, match="nesting"):
+            validate_article(article)

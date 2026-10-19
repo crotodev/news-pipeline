@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:news-pipeline:analytics:v1:article-metadata",
   "title": "Additive article metadata, v1",
-  "description": "Existing article fields are retained; only _pipeline is reserved and constrained. Legacy articles may omit it.",
+  "description": "Existing article fields are retained; only _pipeline is reserved and constrained. Legacy articles may omit it. Runtime validation limits nesting to 32 object/array levels including the root.",
   "type": "object",
   "properties": {
     "_pipeline": {

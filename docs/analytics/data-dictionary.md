@@ -70,6 +70,13 @@ future telemetry belongs in `payload`.
 The complete original wire event must be at most 65,536 UTF-8 bytes, including
 whitespace. Dictionary inputs are measured as compact UTF-8 JSON without ASCII
 escaping. `error_preview` is at most 4,096 UTF-8 bytes at any payload depth.
+All contract inputs, including articles and telemetry dictionaries or decoded
+wire JSON, allow at most 32 nested object/array levels. The root object counts as
+level 1 and the telemetry payload object as level 2; scalar leaves add no level.
+An iterative depth check runs before serialization, preview traversal, and schema
+validation. Excess nesting and decoder recursion overflow produce `ValueError`
+with a nesting reason, preserving the documented rejection boundary.
+
 All JSON numbers must be finite, including extension fields. NaN, positive or
 negative Infinity, numeric overflow such as `1e999`, invalid UTF-8, duplicate
 object keys, and malformed JSON are rejected. Byte limits require executable
@@ -180,7 +187,7 @@ Runtime APIs in `services/news-analytics/app/domain/contracts.py`:
   retaining arbitrary legacy fields without normalization or quality decisions.
 
 Both return the validated, unmodified value. `ValueError` identifies JSON decode,
-finite-number, or size rejection; `jsonschema.ValidationError` identifies schema
+finite-number, size, or nesting rejection; `jsonschema.ValidationError` identifies schema
 rejection. Runtime integer validation deliberately rejects integral float values
 that stock JSON Schema validators normally accept. UTC calendar validation uses
 the standard library so optional jsonschema format dependencies cannot silently
