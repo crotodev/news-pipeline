@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "event_id": "82ce866be7443e1488813912bf014733e5e372d0e5e81625e34a8d18d888263a",
+  "kind": "service.heartbeat",
+  "service": "news-scraper",
+  "observed_at": "2026-10-17T12:00:00Z",
+  "run_id": "run-A",
+  "checkpoint_generation": null,
+  "batch_id": null,
+  "article_event_id": null,
+  "severity": "info",
+  "payload": {
+    "status": "idle",
+    "next_crawl_at": "2026-10-17T13:00:00Z"
+  }
+}

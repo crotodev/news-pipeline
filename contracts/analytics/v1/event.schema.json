@@ -1,0 +1,660 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:news-pipeline:analytics:v1:event",
+  "title": "Pipeline telemetry event, v1",
+  "description": "Maximum encoded event is 65536 UTF-8 bytes; finite JSON numbers and error preview byte limits require runtime validation.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "event_id",
+    "kind",
+    "service",
+    "observed_at",
+    "run_id",
+    "checkpoint_generation",
+    "batch_id",
+    "article_event_id",
+    "severity",
+    "payload"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "event_id": {
+      "$ref": "#/$defs/identifier"
+    },
+    "kind": {
+      "enum": [
+        "crawl.started",
+        "crawl.progress",
+        "crawl.completed",
+        "crawl.failed",
+        "delivery.failed",
+        "stream.progress",
+        "batch.started",
+        "batch.completed",
+        "batch.failed",
+        "sink.completed",
+        "sink.failed",
+        "record.rejected",
+        "service.heartbeat",
+        "training.completed"
+      ]
+    },
+    "service": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+      "maxLength": 30
+    },
+    "run_id": {
+      "$ref": "#/$defs/nullable_identifier"
+    },
+    "checkpoint_generation": {
+      "$ref": "#/$defs/nullable_identifier"
+    },
+    "batch_id": {
+      "$ref": "#/$defs/nullable_counter"
+    },
+    "article_event_id": {
+      "$ref": "#/$defs/nullable_identifier"
+    },
+    "severity": {
+      "enum": [
+        "debug",
+        "info",
+        "warning",
+        "error",
+        "critical"
+      ]
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "bounded_json": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number",
+          "minimum": -1.7976931348623157e+308,
+          "maximum": 1.7976931348623157e+308
+        },
+        {
+          "type": "string",
+          "maxLength": 4096
+        },
+        {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "$ref": "#/$defs/bounded_json"
+          }
+        },
+        {
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": {
+            "maxLength": 128
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/bounded_json"
+          }
+        }
+      ]
+    },
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "nullable_identifier": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "counter": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9223372036854775807
+    },
+    "nullable_counter": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "nonnegative_number": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1.7976931348623157e+308
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "const": "crawl.started"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "seed_count"
+          ],
+          "properties": {
+            "seed_count": {
+              "$ref": "#/$defs/counter"
+            }
+          },
+          "maxProperties": 64,
+          "propertyNames": {
+            "maxLength": 128
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/bounded_json"
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "crawl.progress"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "sequence",
+            "pages_crawled",
+            "articles_emitted"
+          ],
+          "properties": {
+            "sequence": {
+              "$ref": "#/$defs/counter"
+            },
+            "pages_crawled": {
+              "$ref": "#/$defs/counter"
+            },
+            "articles_emitted": {
+              "$ref": "#/$defs/counter"
+            }
+          },
+          "maxProperties": 64,
+          "propertyNames": {
+            "maxLength": 128
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/bounded_json"
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "crawl.completed"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "pages_crawled",
+            "articles_emitted",
+            "duration_ms"
+          ],
+          "properties": {
+            "pages_crawled": {
+              "$ref": "#/$defs/counter"
+            },
+            "articles_emitted": {
+              "$ref": "#/$defs/counter"
+            },
+            "duration_ms": {
+              "$ref": "#/$defs/nonnegative_number"
+            }
+          },
+          "maxProperties": 64,
+          "propertyNames": {
+            "maxLength": 128
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/bounded_json"
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "crawl.failed"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "error_preview"
+          ],
+          "properties": {
+            "error_preview": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "description": "Also enforce <=4096 UTF-8 bytes at runtime."
+            }
+          },
+          "maxProperties": 64,
+          "propertyNames": {
+            "maxLength": 128
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/bounded_json"
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "delivery.failed"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "destination",
+            "error_preview"
+          ],
+          "properties": {
+            "destination": {
+              "$ref": "#/$defs/identifier"
+            },
+            "error_preview": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "description": "Also enforce <=4096 UTF-8 bytes at runtime."
+            }
+          },
+          "maxProperties": 64,
+          "propertyNames": {
+            "maxLength": 128
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/bounded_json"
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "stream.progress"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "sequence",
+            "input_rows",
+            "processed_rows_per_second",
+            "completed_offsets"
+          ],
+          "properties": {
+            "sequence": {
+              "$ref": "#/$defs/counter"
+            },
+            "input_rows": {
+              "$ref": "#/$defs/counter"
+            },
+            "processed_rows_per_second": {
+              "$ref": "#/$defs/nonnegative_number"
+            },
+            "completed_offsets": {
+              "type": "array",
+              "maxItems": 256,
+              "items": {
+                "type": "object",
+                "required": [
+                  "cluster_generation",
+                  "topic",
+                  "partition",
+                  "end_offset"
+                ],
+                "properties": {
+                  "cluster_generation": {
+                    "$ref": "#/$defs/identifier"
+                  },
+                  "topic": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 249
+                  },
+                  "partition": {
+                    "$ref": "#/$defs/counter"
+                  },
+                  "end_offset": {
+                    "$ref": "#/$defs/counter"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "maxProperties": 64,
+          "propertyNames": {
+            "maxLength": 128
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/bounded_json"
+          }
+        },
+        "checkpoint_generation": {
+          "$ref": "#/$defs/identifier"
+        },
+        "batch_id": {
+          "$ref": "#/$defs/counter"
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "batch.started"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "input_rows"
+          ],
+          "properties": {
+            "input_rows": {
+              "$ref": "#/$defs/counter"
+            }
+          },
+          "maxProperties": 64,
+          "propertyNames": {
+            "maxLength": 128
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/bounded_json"
+          }
+        },
+        "checkpoint_generation": {
+          "$ref": "#/$defs/identifier"
+        },
+        "batch_id": {
+          "$ref": "#/$defs/counter"
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "batch.completed"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "input_rows",
+            "output_rows",
+            "duration_ms"
+          ],
+          "properties": {
+            "input_rows": {
+              "$ref": "#/$defs/counter"
+            },
+            "output_rows": {
+              "$ref": "#/$defs/counter"
+            },
+            "duration_ms": {
+              "$ref": "#/$defs/nonnegative_number"
+            }
+          },
+          "maxProperties": 64,
+          "propertyNames": {
+            "maxLength": 128
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/bounded_json"
+          }
+        },
+        "checkpoint_generation": {
+          "$ref": "#/$defs/identifier"
+        },
+        "batch_id": {
+          "$ref": "#/$defs/counter"
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "batch.failed"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "error_preview"
+          ],
+          "properties": {
+            "error_preview": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "description": "Also enforce <=4096 UTF-8 bytes at runtime."
+            }
+          },
+          "maxProperties": 64,
+          "propertyNames": {
+            "maxLength": 128
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/bounded_json"
+          }
+        },
+        "checkpoint_generation": {
+          "$ref": "#/$defs/identifier"
+        },
+        "batch_id": {
+          "$ref": "#/$defs/counter"
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "sink.completed"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "sink",
+            "rows",
+            "duration_ms"
+          ],
+          "properties": {
+            "sink": {
+              "$ref": "#/$defs/identifier"
+            },
+            "rows": {
+              "$ref": "#/$defs/counter"
+            },
+            "duration_ms": {
+              "$ref": "#/$defs/nonnegative_number"
+            }
+          },
+          "maxProperties": 64,
+          "propertyNames": {
+            "maxLength": 128
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/bounded_json"
+          }
+        },
+        "checkpoint_generation": {
+          "$ref": "#/$defs/identifier"
+        },
+        "batch_id": {
+          "$ref": "#/$defs/counter"
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "sink.failed"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "sink",
+            "error_preview"
+          ],
+          "properties": {
+            "sink": {
+              "$ref": "#/$defs/identifier"
+            },
+            "error_preview": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "description": "Also enforce <=4096 UTF-8 bytes at runtime."
+            }
+          },
+          "maxProperties": 64,
+          "propertyNames": {
+            "maxLength": 128
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/bounded_json"
+          }
+        },
+        "checkpoint_generation": {
+          "$ref": "#/$defs/identifier"
+        },
+        "batch_id": {
+          "$ref": "#/$defs/counter"
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "record.rejected"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "reason",
+            "stage"
+          ],
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/identifier"
+            },
+            "stage": {
+              "enum": [
+                "decode",
+                "schema",
+                "quality"
+              ]
+            }
+          },
+          "maxProperties": 64,
+          "propertyNames": {
+            "maxLength": 128
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/bounded_json"
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "service.heartbeat"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "running",
+                "idle",
+                "degraded",
+                "stopping"
+              ]
+            }
+          },
+          "maxProperties": 64,
+          "propertyNames": {
+            "maxLength": 128
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/bounded_json"
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "training.completed"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "model_name",
+            "model_version",
+            "duration_ms"
+          ],
+          "properties": {
+            "model_name": {
+              "$ref": "#/$defs/identifier"
+            },
+            "model_version": {
+              "$ref": "#/$defs/identifier"
+            },
+            "duration_ms": {
+              "$ref": "#/$defs/nonnegative_number"
+            }
+          },
+          "maxProperties": 64,
+          "propertyNames": {
+            "maxLength": 128
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/bounded_json"
+          }
+        }
+      }
+    }
+  ]
+}

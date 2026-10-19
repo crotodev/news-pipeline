@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "stable": [
+    {
+      "kind": "example-v1",
+      "parts": [
+        "a|b",
+        "c"
+      ],
+      "expected": "5e3939d43f8eb62eaa20e55194fb0bb88b0ab4177d8cfbfbe65805c0608d26ac"
+    },
+    {
+      "kind": "example-v1",
+      "parts": [
+        "a",
+        "b|c"
+      ],
+      "expected": "3c5445972e83c547350f0fb633df249a6abd98c33863df151df4b5341eef1e22"
+    },
+    {
+      "kind": "unicode-v1",
+      "parts": [
+        "café",
+        "東京",
+        null,
+        0
+      ],
+      "expected": "6be881b23862a9a85f6234e77521cc324cc29c7556e0af52839733a0bfbe375a"
+    }
+  ],
+  "transport": [
+    {
+      "args": [
+        "cluster-2026-10",
+        "raw-news",
+        0,
+        42
+      ],
+      "expected": "1f215d30cebb218d8875d99745ae6c44004b850eb19127aba3f2142584f8c997"
+    },
+    {
+      "args": [
+        "cluster-recreated-2026-11",
+        "raw-news",
+        0,
+        42
+      ],
+      "expected": "29b291d0b43f4d22d82e123483e52f7068d27d60d0992a223e8fa9f658760491"
+    }
+  ],
+  "revision": [
+    {
+      "args": [
+        "supplied-canonical-url-hash",
+        "body-v1-fingerprint"
+      ],
+      "expected": "584150329aab86f15561a46ed26aebcb6305db594ea26361966815c05e08bf00"
+    },
+    {
+      "args": [
+        "supplied-canonical-url-hash",
+        "body-v2-fingerprint"
+      ],
+      "expected": "9fd4ac89fad3d14ba0debb5a458b758a34cdcc36e0bd5bacc5ef8710dd8e9d60"
+    }
+  ],
+  "processing": [
+    {
+      "input_event_id": "input-A",
+      "pipeline_version": "pipeline-1",
+      "preprocessing_version": null,
+      "model_versions": {
+        "topic": "topic-2",
+        "sentiment": "sentiment-1",
+        "llm": null
+      },
+      "replay_id": null,
+      "expected": "2794003bb66a2eabd8725de0ead466b0a02bde031abdacfa56773e10297ef321"
+    },
+    {
+      "input_event_id": "input-A",
+      "pipeline_version": "pipeline-1",
+      "preprocessing_version": null,
+      "model_versions": {
+        "sentiment": "sentiment-2",
+        "topic": "topic-2",
+        "llm": null
+      },
+      "replay_id": null,
+      "expected": "4dcdc2e6531c83c1aba7f0c29c21c97778ee8efb09ce757213ba003d4c77ad1c"
+    },
+    {
+      "input_event_id": "input-A",
+      "pipeline_version": "pipeline-1",
+      "preprocessing_version": null,
+      "model_versions": {
+        "topic": "topic-2",
+        "sentiment": "sentiment-1",
+        "llm": null
+      },
+      "replay_id": "replay-A",
+      "expected": "7fdfc3dbfd28e026c4d977d8fd78bd9b2e80dd91c95907507ed2ba3c30f7c64a"
+    },
+    {
+      "input_event_id": "input-retry",
+      "pipeline_version": "pipeline-1",
+      "preprocessing_version": null,
+      "model_versions": {
+        "sentiment": "sentiment-1",
+        "llm": null,
+        "topic": "topic-2"
+      },
+      "replay_id": "replay-A",
+      "expected": "7fdfc3dbfd28e026c4d977d8fd78bd9b2e80dd91c95907507ed2ba3c30f7c64a"
+    }
+  ],
+  "legacy": {
+    "url_hash": "supplied-canonical-url-hash",
+    "text": "  Legacy body.\n",
+    "fingerprint": "4ac13bff40946b18f253c90e06249dd11e72aed69093c9463dfc29a61ca00d93"
+  },
+  "logical": [
+    {
+      "kind": "sink.completed",
+      "parts": [
+        "checkpoint-A",
+        12,
+        "kafka"
+      ],
+      "expected": "7142049d6f8f162ece1ab00453ba92c3b0bf9725b75aeb9fcf210b1d5e776a41"
+    },
+    {
+      "kind": "crawl.progress",
+      "parts": [
+        "run-A",
+        1
+      ],
+      "expected": "d05c442e64ff0ca5fd9685d5a93da63c3e142175411f3d2bf0d2f7a578bba999"
+    },
+    {
+      "kind": "crawl.progress",
+      "parts": [
+        "run-A",
+        2
+      ],
+      "expected": "809811f81713139022b5bd33f54b41825a0c1cfd2b3d3bc2075ed34362916c90"
+    }
+  ]
+}

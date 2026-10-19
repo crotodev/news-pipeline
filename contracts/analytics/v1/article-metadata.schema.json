@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:news-pipeline:analytics:v1:article-metadata",
+  "title": "Additive article metadata, v1",
+  "description": "Existing article fields are retained; only _pipeline is reserved and constrained. Legacy articles may omit it.",
+  "type": "object",
+  "properties": {
+    "_pipeline": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "event_id": {
+          "$ref": "#/$defs/nullable_identifier"
+        },
+        "cluster_generation": {
+          "$ref": "#/$defs/nullable_identifier"
+        },
+        "topic": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 249
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "partition": {
+          "$ref": "#/$defs/nullable_counter"
+        },
+        "offset": {
+          "$ref": "#/$defs/nullable_counter"
+        },
+        "revision_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "processing_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model_versions": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "maxProperties": 32,
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/nullable_identifier"
+          }
+        },
+        "pipeline_version": {
+          "$ref": "#/$defs/nullable_identifier"
+        },
+        "preprocessing_version": {
+          "$ref": "#/$defs/nullable_identifier"
+        },
+        "checkpoint_generation": {
+          "$ref": "#/$defs/nullable_identifier"
+        },
+        "batch_id": {
+          "$ref": "#/$defs/nullable_counter"
+        },
+        "replay_of": {
+          "$ref": "#/$defs/nullable_identifier"
+        },
+        "replay_id": {
+          "$ref": "#/$defs/nullable_identifier"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "cluster_generation",
+        "topic",
+        "partition",
+        "offset",
+        "revision_id",
+        "processing_id",
+        "model_versions",
+        "checkpoint_generation",
+        "batch_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "nullable_identifier": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "nullable_counter": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

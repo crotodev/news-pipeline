@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "event_id": "4e72e5cedd97884b4dc98e487f24f935a6e5baaa7e5276f9d4ee16cb21847c74",
+  "kind": "stream.progress",
+  "service": "news-streamer",
+  "observed_at": "2026-10-17T12:00:00Z",
+  "run_id": "run-A",
+  "checkpoint_generation": "checkpoint-A",
+  "batch_id": 12,
+  "article_event_id": null,
+  "severity": "info",
+  "payload": {
+    "sequence": 1,
+    "input_rows": 2,
+    "processed_rows_per_second": 1.2,
+    "completed_offsets": [
+      {
+        "cluster_generation": "cluster-2026-10",
+        "topic": "raw-news",
+        "partition": 0,
+        "end_offset": 44
+      }
+    ]
+  }
+}

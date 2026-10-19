@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "fixtures": {
+    "raw-valid.json": "article",
+    "enriched-valid.json": "article",
+    "enriched-legacy.json": "article",
+    "enriched-first.json": "article",
+    "duplicate-delivery.json": "articles",
+    "same-url-two-versions.json": "articles",
+    "sink-failed.json": "event",
+    "spark-progress.json": "event",
+    "crawl-idle.json": "event",
+    "llm-disabled.json": "article",
+    "llm-enabled.json": "article",
+    "invalid-timestamp.json": "invalid-event",
+    "invalid-json.bin": "invalid-json"
+  },
+  "notes": {
+    "enriched-first.json": "Enriched observation arrives before raw. Correlation identifiers stay the same; projection ordering is Task 03.",
+    "enriched-valid.json": "Also valid if observed before raw. No arrival-order requirement is encoded in the article schema.",
+    "enriched-legacy.json": "All unknown provenance is null; stripped text supplies fingerprint only when needed for revision fallback.",
+    "llm-disabled.json": "Null model version/analysis is unavailable capability evidence, not a failed inference."
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "event_id": "82ce866be7443e1488813912bf014733e5e372d0e5e81625e34a8d18d888263a",
+  "kind": "service.heartbeat",
+  "service": "news-streamer",
+  "observed_at": "2026-10-17 12:00:00",
+  "run_id": "run-A",
+  "checkpoint_generation": "checkpoint-A",
+  "batch_id": 12,
+  "article_event_id": null,
+  "severity": "info",
+  "payload": {
+    "status": "running"
+  }
+}

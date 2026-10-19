@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "event_id": "18555fe8a751a62ff79c18401ea9d1ea54dd607fa30e3c503398379a8d313bc0",
+  "kind": "sink.failed",
+  "service": "news-streamer",
+  "observed_at": "2026-10-17T12:00:00Z",
+  "run_id": "run-A",
+  "checkpoint_generation": "checkpoint-A",
+  "batch_id": 12,
+  "article_event_id": null,
+  "severity": "error",
+  "payload": {
+    "sink": "kafka",
+    "error_preview": "broker unavailable",
+    "retryable": true
+  }
+}

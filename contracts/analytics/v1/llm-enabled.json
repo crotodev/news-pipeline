@@ -1,0 +1,43 @@
+{
+  "title": "A science update",
+  "author": null,
+  "text": "Body version one.",
+  "summary": null,
+  "url": "https://example.test/news?id=1",
+  "source": "example.test",
+  "published_at": "2026-10-17T11:59:00Z",
+  "scraped_at": "2026-10-17T12:00:00Z",
+  "url_hash": "supplied-canonical-url-hash",
+  "fingerprint": "body-v1-fingerprint",
+  "_pipeline": {
+    "schema_version": 1,
+    "event_id": "1f215d30cebb218d8875d99745ae6c44004b850eb19127aba3f2142584f8c997",
+    "cluster_generation": "cluster-2026-10",
+    "topic": "raw-news",
+    "partition": 0,
+    "offset": 42,
+    "revision_id": "584150329aab86f15561a46ed26aebcb6305db594ea26361966815c05e08bf00",
+    "processing_id": "25a8868b3521d5e7f64bc7fb9f45a7bbe2630f102a247729424c47bfc1541c7c",
+    "model_versions": {
+      "sentiment": "sentiment-1",
+      "topic": "topic-2",
+      "llm": "llama3.2:3b@sha256:actual-model-digest"
+    },
+    "checkpoint_generation": "checkpoint-A",
+    "batch_id": 12,
+    "pipeline_version": "pipeline-1",
+    "preprocessing_version": null
+  },
+  "sentiment_label": "positive",
+  "sentiment_score": 0.9,
+  "sentiment_inferred_at": "2026-10-17T12:00:02Z",
+  "sentiment_error": null,
+  "category_label": "science",
+  "category_score": 0.8,
+  "category_inferred_at": "2026-10-17T12:00:02Z",
+  "category_error": null,
+  "llm_analysis": "The article reports a science update.",
+  "llm_model": "llama3.2:3b@sha256:actual-model-digest",
+  "llm_inferred_at": "2026-10-17T12:00:03Z",
+  "llm_error": null
+}

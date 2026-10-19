@@ -1,0 +1,52 @@
+[
+  {
+    "title": "A science update",
+    "author": null,
+    "text": "Body version one.",
+    "summary": null,
+    "url": "https://example.test/news?id=1",
+    "source": "example.test",
+    "published_at": "2026-10-17T11:59:00Z",
+    "scraped_at": "2026-10-17T12:00:00Z",
+    "url_hash": "supplied-canonical-url-hash",
+    "fingerprint": "body-v1-fingerprint",
+    "_pipeline": {
+      "schema_version": 1,
+      "event_id": "1f215d30cebb218d8875d99745ae6c44004b850eb19127aba3f2142584f8c997",
+      "cluster_generation": "cluster-2026-10",
+      "topic": "raw-news",
+      "partition": 0,
+      "offset": 42,
+      "revision_id": "584150329aab86f15561a46ed26aebcb6305db594ea26361966815c05e08bf00",
+      "processing_id": null,
+      "model_versions": null,
+      "checkpoint_generation": null,
+      "batch_id": null
+    }
+  },
+  {
+    "title": "A science update",
+    "author": null,
+    "text": "Body version one.",
+    "summary": null,
+    "url": "https://example.test/news?id=1",
+    "source": "example.test",
+    "published_at": "2026-10-17T11:59:00Z",
+    "scraped_at": "2026-10-17T12:00:00Z",
+    "url_hash": "supplied-canonical-url-hash",
+    "fingerprint": "body-v1-fingerprint",
+    "_pipeline": {
+      "schema_version": 1,
+      "event_id": "1f215d30cebb218d8875d99745ae6c44004b850eb19127aba3f2142584f8c997",
+      "cluster_generation": "cluster-2026-10",
+      "topic": "raw-news",
+      "partition": 0,
+      "offset": 42,
+      "revision_id": "584150329aab86f15561a46ed26aebcb6305db594ea26361966815c05e08bf00",
+      "processing_id": null,
+      "model_versions": null,
+      "checkpoint_generation": null,
+      "batch_id": null
+    }
+  }
+]
