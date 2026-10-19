@@ -1,0 +1,76 @@
+# Standalone harness. Use a distinct project for concurrent runs:
+# docker compose -p analytics-test-task02 -f compose.analytics-test.yml run --build --rm tests
+# docker compose -p analytics-test-task02 -f compose.analytics-test.yml down --volumes --remove-orphans
+name: news-analytics-test
+services:
+  postgres:
+    image: postgres:16@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
+    environment:
+      POSTGRES_USER: analytics_test
+      POSTGRES_PASSWORD: analytics_test_only
+      POSTGRES_DB: analytics_test
+    volumes:
+      - analytics-test-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U analytics_test -d analytics_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [analytics-test]
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0@sha256:24cdd3a7fa89d2bed150560ebea81ff1943badfa61e51d66bb541a6b0d7fb047
+    environment:
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - analytics-test-kafka:/var/lib/kafka/data
+    healthcheck:
+      test: [CMD-SHELL, "kafka-topics --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 15s
+    networks: [analytics-test]
+
+  tests:
+    build:
+      context: ./services/news-analytics
+      dockerfile: Dockerfile
+      target: test
+      additional_contexts:
+        contracts: ./contracts
+    environment:
+      ANALYTICS_INTEGRATION: "1"
+      ANALYTICS_DATABASE_URL: postgresql+psycopg://analytics_test:analytics_test_only@postgres:5432/analytics_test
+      ANALYTICS_SESSION_SECRET: isolated-test-session-secret-at-least-32-characters
+      ANALYTICS_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ANALYTICS_CLUSTER_GENERATION: integration-1
+      ANALYTICS_CHECKPOINT_GENERATION: integration-1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks: [analytics-test]
+
+volumes:
+  analytics-test-postgres:
+  analytics-test-kafka:
+
+networks:
+  analytics-test:
+    internal: true

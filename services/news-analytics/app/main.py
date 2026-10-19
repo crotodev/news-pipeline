@@ -1,0 +1,48 @@
+"""Application factory. Only non-sensitive liveness/readiness routes are public."""
+import asyncio
+from contextlib import asynccontextmanager
+from typing import Annotated
+
+from fastapi import Depends, FastAPI
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
+
+from app.config import Settings
+from app.db import create_engine, get_engine
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings if settings is not None else Settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        engine = create_engine(settings)
+        app.state.engine = engine
+        app.state.session_factory = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            yield
+        finally:
+            await engine.dispose()
+            app.state.engine = None
+            app.state.session_factory = None
+
+    app = FastAPI(title="News Analytics", lifespan=lifespan)
+    app.state.settings = settings
+
+    @app.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/ready")
+    async def ready(engine: Annotated[AsyncEngine, Depends(get_engine)]) -> JSONResponse:
+        try:
+            async with asyncio.timeout(settings.database_timeout_seconds):
+                async with engine.connect() as connection:
+                    await connection.execute(text("SELECT 1"))
+        except Exception:
+            # Deliberately omit exception text, URL, credentials and optional systems.
+            return JSONResponse(status_code=503, content={"status": "unavailable", "database": "unavailable"})
+        return JSONResponse(content={"status": "ready", "database": "ok"})
+
+    return app

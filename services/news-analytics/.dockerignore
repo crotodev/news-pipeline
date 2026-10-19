@@ -1,0 +1,13 @@
+*
+!Dockerfile
+!pyproject.toml
+!requirements.lock
+!app/
+!app/**
+!tests/
+!tests/**
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+.env
+.env.*
