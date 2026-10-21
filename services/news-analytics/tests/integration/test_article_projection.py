@@ -420,3 +420,69 @@ async def test_source_offsets_keep_full_kafka_64_bit_range(repository):
     value["_pipeline"]["offset"] = 2 ** 40
     await ingest(repo, value, 2 ** 40)
     assert (await rows(session, "article_latest"))[0]["ordering_key"][4] == 2 ** 40
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scraped_at", [None, "invalid"])
+async def test_enriched_placeholder_fallback_is_arrival_independent_and_raw_stays_authoritative(repository, scraped_at):
+    repo, session = repository
+    value = article("enriched-valid.json")
+    value["scraped_at"] = scraped_at
+    event_id = value["_pipeline"]["event_id"]
+    competitor = article()
+    competitor.update(text="competing revision", fingerprint="competing-revision",
+                      scraped_at="2026-10-17T14:00:00Z")
+    competitor["_pipeline"].update(event_id="competitor", revision_id=None)
+
+    async def snapshot():
+        observation = next(row for row in await rows(session, "article_observations")
+                           if row["event_id"] == event_id)
+        latest = (await rows(session, "article_latest"))[0]
+        return tuple({key: val for key, val in row.items()
+                      if key not in ("created_at", "updated_at")} for row in (observation, latest))
+
+    snapshots = []
+    for receipt_order in ([(1, 13), (2, 15)], [(2, 15), (1, 13)]):
+        async with session.begin():
+            await session.execute(text("TRUNCATE ingest_receipts, article_revisions CASCADE"))
+        await ingest(repo, competitor, 10)
+        for offset, hour in receipt_order:
+            await ingest(repo, value, offset, origin="enriched",
+                         received=datetime(2026, 10, 17, hour, tzinfo=UTC))
+        snapshots.append(await snapshot())
+
+        # Raw source metadata overrides either placeholder winner, even when older.
+        raw = await ingest(repo, article(), 11)
+        authoritative = await snapshot()
+        await ingest(repo, value, 3, origin="enriched",
+                     received=datetime(2026, 10, 17, 17, tzinfo=UTC))
+        assert await snapshot() == authoritative
+        assert authoritative[0]["raw_receipt_id"] == raw.receipt_id
+        assert authoritative[1]["observation_id"] == "competitor"
+
+    assert snapshots[0] == snapshots[1]
+    assert snapshots[0][0]["received_at"] == datetime(2026, 10, 17, 15, tzinfo=UTC)
+    assert snapshots[0][0]["raw_receipt_id"] is None
+    assert snapshots[0][1]["observation_id"] == event_id
+    assert snapshots[0][1]["ordering_key"][0] == "2026-10-17T15:00:00.000000Z"
+
+
+@pytest.mark.asyncio
+async def test_enriched_placeholder_equal_source_and_receipt_times_use_stable_metadata_tie(repository):
+    repo, session = repository
+    snapshots = []
+    for receipts in ([(1, "replay-a"), (2, "replay-z")], [(2, "replay-z"), (1, "replay-a")]):
+        async with session.begin():
+            await session.execute(text("TRUNCATE ingest_receipts, article_revisions CASCADE"))
+        for offset, replay_id in receipts:
+            value = article("enriched-valid.json")
+            value["_pipeline"].update(replay_id=replay_id, processing_id=None)
+            await ingest(repo, value, offset, origin="enriched")
+        observation = (await rows(session, "article_observations"))[0]
+        latest = (await rows(session, "article_latest"))[0]
+        snapshots.append(tuple({key: val for key, val in row.items()
+                                if key not in ("created_at", "updated_at")}
+                               for row in (observation, latest)))
+
+    assert snapshots[0] == snapshots[1]
+    assert snapshots[0][0]["replay_id"] == "replay-z"

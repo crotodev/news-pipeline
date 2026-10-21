@@ -22,6 +22,18 @@ class IngestOutcome:
     processing_id: str | None = None
 
 
+def _placeholder_order(observation) -> tuple:
+    """Choose a canonical enriched observation from fixed receipt metadata.
+
+    Source ordering wins first, then receipt time, validated scrape presence,
+    replay identity and quality flags. Equal keys describe the same observation;
+    database creation/update times never participate.
+    """
+    return (observation["ordering_key"], observation["received_at"],
+            observation["scraped_at"] is not None, observation["replay_id"] or "",
+            observation["quality_flags"])
+
+
 class ArticleRepository:
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -100,11 +112,15 @@ class ArticleRepository:
         else:
             if existing["revision_id"] != revision["id"]:
                 raise ValueError("event_revision_conflict")
-            # An enriched placeholder is replaced by authoritative raw observation
-            # metadata once available. Repeat deliveries never remove raw linkage.
-            replace = (observation["raw_receipt_id"] is not None and
-                       (existing["raw_receipt_id"] is None or
-                        observation["raw_receipt_id"] < existing["raw_receipt_id"]))
+            # Raw metadata always supersedes enriched placeholders. Until raw
+            # arrives, choose a canonical placeholder independent of delivery order.
+            # Repeat enriched attempts can never remove authoritative raw linkage.
+            if observation["raw_receipt_id"] is not None:
+                replace = (existing["raw_receipt_id"] is None or
+                           observation["raw_receipt_id"] < existing["raw_receipt_id"])
+            else:
+                replace = (existing["raw_receipt_id"] is None and
+                           _placeholder_order(observation) > _placeholder_order(existing))
             if replace:
                 await self.session.execute(update(tables.article_observations)
                     .where(tables.article_observations.c.event_id == observation["event_id"])
