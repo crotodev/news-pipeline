@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     database_pool_size: int = Field(default=5, ge=1, le=50)
     database_timeout_seconds: float = Field(default=3, gt=0, le=60)
     kafka_bootstrap_servers: str = "kafka:9092"
+    consumer_group: str = Field(default="news-analytics-v1", min_length=1, max_length=255)
+    consumer_lease_seconds: float = Field(default=30, ge=1, le=120)
+    raw_topic: Generation = "raw_news"
+    enriched_topic: Generation = "enriched_news"
+    events_topic: Generation = "pipeline_events"
     cluster_generation: Generation = "local-1"
     checkpoint_generation: Generation = "local-1"
     retention_article_days: RetentionDays = 90
@@ -71,6 +76,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_related_settings(self) -> "Settings":
+        if len({self.raw_topic, self.enriched_topic, self.events_topic}) != 3:
+            raise ValueError("consumer topics must be distinct")
         if self.page_default > self.page_max:
             raise ValueError("page_default must not exceed page_max")
         if self.auth_mode == "oidc" and not all((self.oidc_issuer_url, self.oidc_client_id, self.oidc_client_secret)):

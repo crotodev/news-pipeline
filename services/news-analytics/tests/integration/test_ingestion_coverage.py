@@ -1,0 +1,117 @@
+"""Initial/reconnected retention boundaries remain durable and fail closed."""
+import os
+from uuid import uuid4
+
+import pytest
+from confluent_kafka import Consumer, TopicPartition
+from confluent_kafka.admin import AdminClient
+from sqlalchemy import text
+
+from test_consumer_recovery import until, wire
+
+pytestmark = [pytest.mark.integration, pytest.mark.skipif(
+    os.getenv("ANALYTICS_INTEGRATION") != "1", reason="requires isolated Kafka/PostgreSQL")]
+
+
+@pytest.mark.asyncio
+async def test_retention_gap_is_durable_and_never_automatically_skipped(ingestion_db, broker):
+    from app.ingestion.consumer import Ingestor, KafkaRunner
+
+    factory, _ = ingestion_db
+    config, topics, create, produce = broker
+    topic = create()
+    produce(topic, wire(), wire(), wire())
+    group = "gap-" + uuid4().hex
+    ingestor = Ingestor(factory, group=group, generation="test", topic_kinds=topics)
+    assignment = await ingestor.assign(topic, 0, 0, 3)
+    await ingestor.leases.release(assignment.token)
+    admin = AdminClient(config)
+    for future in admin.delete_records([TopicPartition(topic, 0, 2)]).values():
+        future.result(15)
+    runner = KafkaRunner(Ingestor(factory, group=group, generation="test", topic_kinds=topics), config["bootstrap.servers"])
+    await runner.start()
+    try:
+        async def paused():
+            return runner.status == "recovery_required"
+        await until(runner, paused)
+        for _ in range(3):
+            await runner.poll_once(.1)
+        async with factory() as session:
+            before = (await session.execute(text("SELECT * FROM consumer_coverage"))).mappings().one()
+            assert before["status"] == "gapped"
+            assert before["initial_earliest"] == 0
+            assert before["initial_highwater"] == 3
+            assert before["observed_earliest"] == 2
+            assert before["next_offset"] == 0
+            assert before["gaps"] == [{"start": 0, "end": 2, "reason": "retention"}]
+            assert await session.scalar(text("SELECT count(*) FROM ingest_receipts")) == 0
+    finally:
+        await runner.close()
+    restarted = KafkaRunner(Ingestor(factory, group=group, generation="test", topic_kinds=topics), config["bootstrap.servers"])
+    await restarted.start()
+    try:
+        await until(restarted, lambda: _is_paused(restarted))
+        async with factory() as session:
+            after = (await session.execute(text("SELECT * FROM consumer_coverage"))).mappings().one()
+            assert after["gaps"] == before["gaps"]
+            assert after["next_offset"] == 0
+        inspector = Consumer(config | {"group.id": group})
+        assert inspector.committed([TopicPartition(topic, 0)], timeout=10)[0].offset < 0
+        inspector.close()
+    finally:
+        await restarted.close()
+
+
+async def _is_paused(runner):
+    return runner.status == "recovery_required"
+
+
+@pytest.mark.asyncio
+async def test_initial_trim_is_explicit_and_generations_have_independent_coverage(ingestion_db, broker):
+    from app.ingestion.consumer import Ingestor
+
+    factory, _ = ingestion_db
+    config, topics, create, produce = broker
+    topic = create()
+    produce(topic, wire(), wire())
+    admin = AdminClient(config)
+    for future in admin.delete_records([TopicPartition(topic, 0, 1)]).values():
+        future.result(15)
+    first = Ingestor(factory, group="initial", generation="one", topic_kinds=topics)
+    result = await first.assign(topic, 0, 1, 2)
+    assert result.recovery_required
+    async with factory() as session:
+        row = (await session.execute(text("SELECT * FROM consumer_coverage"))).mappings().one()
+        assert row["initial_earliest"] == 1
+        assert row["gaps"] == [{"start": 0, "end": 1, "reason": "initial_retention"}]
+        assert row["complete_through"] is None
+    second = Ingestor(factory, group="initial", generation="two", topic_kinds=topics)
+    assert await second.assign(topic, 0, 1, 2) is not None
+    async with factory() as session:
+        assert await session.scalar(text("SELECT count(*) FROM consumer_coverage")) == 2
+
+
+@pytest.mark.asyncio
+async def test_noncontiguous_record_and_offset_regression_require_recovery(ingestion_db, broker):
+    from app.ingestion.consumer import Ingestor, Record, RecoveryRequired
+
+    factory, _ = ingestion_db
+    _, topics, create, produce = broker
+    topic = create()
+    produce(topic, wire(), wire(), wire())
+    ingestor = Ingestor(factory, group="missing", generation="one", topic_kinds=topics)
+    owned = await ingestor.assign(topic, 0, 0, 3)
+    with pytest.raises(RecoveryRequired):
+        await ingestor.process(Record(topic, 0, 2, wire()), owned.token)
+    async with factory() as session:
+        assert await session.scalar(text("SELECT next_offset FROM consumer_offsets")) == 0
+        assert await session.scalar(text("SELECT gaps FROM consumer_coverage")) == [{"start": 0, "end": 2, "reason": "noncontiguous"}]
+    await ingestor.leases.release(owned.token)
+    # Kafka high-water below a stored cursor signals reused generation/topic.
+    async with factory() as session, session.begin():
+        await session.execute(text("UPDATE consumer_offsets SET next_offset=10"))
+        await session.execute(text("UPDATE consumer_coverage SET next_offset=10"))
+    result = await ingestor.assign(topic, 0, 0, 3)
+    assert result.recovery_required
+    async with factory() as session:
+        assert {"start": 3, "end": 10, "reason": "offset_regression"} in await session.scalar(text("SELECT gaps FROM consumer_coverage"))

@@ -24,7 +24,7 @@ ingest_receipts = Table("ingest_receipts", metadata,
     Column("payload_json", JSONB), identifier("origin", nullable=False), *timestamps(),
     UniqueConstraint("cluster_generation", "topic", "partition", "offset", name="uq_receipt_transport"),
     CheckConstraint('partition >= 0 AND "offset" >= 0', name="ck_receipt_coordinates"),
-    CheckConstraint("origin IN ('raw','enriched','import')", name="ck_receipt_origin"))
+    CheckConstraint("origin IN ('raw','enriched','import','event')", name="ck_receipt_origin"))
 
 consumer_offsets = Table("consumer_offsets", metadata,
     identifier("group_name", primary_key=True), identifier("cluster_generation", primary_key=True),
@@ -42,9 +42,11 @@ consumer_coverage = Table("consumer_coverage", metadata,
     identifier("topic", primary_key=True), Column("partition", Integer, primary_key=True),
     Column("initial_earliest", BigInteger, nullable=False), Column("initial_highwater", BigInteger, nullable=False),
     Column("next_offset", BigInteger, nullable=False), Column("complete_through", BigInteger),
+    Column("observed_earliest", BigInteger), Column("observed_highwater", BigInteger),
     Column("gaps", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
     identifier("status", nullable=False, server_default="catching_up"), *timestamps(),
     CheckConstraint("partition >= 0 AND initial_earliest >= 0 AND initial_highwater >= initial_earliest AND next_offset >= initial_earliest AND (complete_through IS NULL OR (complete_through >= initial_earliest AND complete_through < next_offset))", name="ck_coverage_offsets"),
+    CheckConstraint("(observed_earliest IS NULL AND observed_highwater IS NULL) OR (observed_earliest IS NOT NULL AND observed_highwater IS NOT NULL AND observed_earliest >= 0 AND observed_highwater >= observed_earliest)", name="ck_coverage_observed"),
     CheckConstraint("jsonb_typeof(gaps) = 'array'", name="ck_coverage_gaps"),
     CheckConstraint("status IN ('catching_up','complete','gapped','unavailable')", name="ck_coverage_status"))
 

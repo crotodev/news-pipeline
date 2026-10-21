@@ -80,3 +80,12 @@ def test_session_secret_minimum_boundary(length):
     with pytest.raises(ValidationError):
         Settings(**(VALID | {"session_secret": "x" * length}))
     assert Settings(**(VALID | {"session_secret": "x" * 32})).session_secret.get_secret_value() == "x" * 32
+
+
+@pytest.mark.parametrize("change", [
+    {"consumer_group": ""}, {"consumer_lease_seconds": 0}, {"consumer_lease_seconds": 121},
+    {"raw_topic": "bad topic"}, {"raw_topic": "pipeline_events"},
+])
+def test_invalid_consumer_settings_fail_startup(change):
+    with pytest.raises(ValidationError):
+        Settings(**(VALID | change))

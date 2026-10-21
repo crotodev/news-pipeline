@@ -50,7 +50,7 @@ def test_empty_database_upgrade_indexes_constraints_and_populated_upgrade():
                 with connection.begin_nested():
                     connection.execute(text("INSERT INTO consumer_coverage(group_name,cluster_generation,topic,partition,initial_earliest,initial_highwater,next_offset,complete_through,gaps,status) VALUES ('g','c','t',0,5,20,8,8,'[]','gapped')"))
             assert connection.scalar(text("SELECT row_cursor FROM import_manifests WHERE id='fixture'")) == 7
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0001"
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0001b_event_receipts"
             checks = inspect(connection).get_check_constraints("inference_results")
             assert {"ck_result_sentiment_score", "ck_result_category_score"} <= {c["name"] for c in checks}
             command.downgrade(config, "base")
@@ -60,3 +60,29 @@ def test_empty_database_upgrade_indexes_constraints_and_populated_upgrade():
         with admin.begin() as connection:
             connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
         admin.dispose()
+
+
+def test_event_migration_preserves_provenance_and_backfills_observed_bounds(database):
+    from alembic import command
+    from alembic.config import Config
+
+    url, options = database
+    engine = create_engine(url, connect_args=options)
+    try:
+        config = Config("alembic.ini")
+        with engine.begin() as connection:
+            config.attributes["connection"] = connection
+            command.downgrade(config, "0001")
+            connection.execute(text("INSERT INTO consumer_coverage(group_name,cluster_generation,topic,partition,initial_earliest,initial_highwater,next_offset,complete_through,gaps,status) VALUES ('g','c','t',0,0,5,2,1,'[]','catching_up')"))
+            command.upgrade(config, "head")
+            row = connection.execute(text("SELECT observed_earliest,observed_highwater,next_offset FROM consumer_coverage")).one()
+            assert tuple(row) == (0, 5, 2)
+            connection.execute(text("INSERT INTO ingest_receipts(id,cluster_generation,topic,partition,\"offset\",received_at,payload_hash,origin) VALUES ('event','c','pipeline_events',0,0,'2026-10-17T00:00:00Z','digest','event')"))
+            with pytest.raises(IntegrityError):
+                with connection.begin_nested():
+                    # Downgrade must not silently discard or relabel event history.
+                    command.downgrade(config, "0001")
+            assert connection.scalar(text("SELECT origin FROM ingest_receipts WHERE id='event'")) == "event"
+            assert connection.scalar(text("SELECT observed_highwater FROM consumer_coverage")) == 5
+    finally:
+        engine.dispose()
