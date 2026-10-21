@@ -5,6 +5,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /workspace/services/news-analytics
 COPY pyproject.toml requirements.lock ./
 COPY app ./app
+COPY alembic.ini ./
+COPY migrations ./migrations
 # Preserve app/domain/contracts.py's repository-relative contract location.
 COPY --from=contracts /analytics/v1 /workspace/contracts/analytics/v1
 RUN pip install --constraint requirements.lock . \

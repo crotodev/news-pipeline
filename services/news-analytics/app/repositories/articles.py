@@ -1,0 +1,150 @@
+"""Transactional PostgreSQL projection; transport and logical identities stay distinct."""
+import hashlib
+from dataclasses import dataclass
+from datetime import datetime
+
+from jsonschema import ValidationError
+from sqlalchemy import BigInteger, cast, select, update, func, text
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domain.normalization import Transport, decode, normalize, preview, utc
+from app.models import articles as tables
+
+
+@dataclass(frozen=True)
+class IngestOutcome:
+    receipt_id: str
+    duplicate: bool = False
+    quarantined: bool = False
+    revision_id: str | None = None
+    event_id: str | None = None
+    processing_id: str | None = None
+
+
+class ArticleRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def ingest(self, wire: bytes, transport: Transport, *, received_at: datetime,
+                     origin: str = "raw") -> IngestOutcome:
+        """Own and commit one receipt transaction (including durable quarantine)."""
+        async with self.session.begin():
+            return await self.project(wire, transport, received_at=received_at, origin=origin)
+
+    async def project(self, wire: bytes, transport: Transport, *, received_at: datetime,
+                      origin: str = "raw") -> IngestOutcome:
+        """Project inside caller's transaction so consumer offsets can commit atomically.
+
+        Caller must begin a transaction and commit/rollback it. This method never
+        commits and never acknowledges transport messages.
+        """
+        if not self.session.in_transaction():
+            raise RuntimeError("project_requires_transaction")
+        if not isinstance(wire, bytes):
+            raise ValueError("wire_requires_bytes")
+        if origin not in ("raw", "enriched", "import"):
+            raise ValueError("invalid_origin")
+        received_at = utc(received_at)
+        kafka_timestamp = utc(transport.kafka_timestamp) if transport.kafka_timestamp else None
+        receipt_id = transport.receipt_id
+        digest = hashlib.sha256(wire).hexdigest()
+        value = normalized = None
+        reason = None
+        try:
+            value = decode(wire)
+            normalized = normalize(value, transport, received_at, origin, digest)
+        except ValidationError:
+            reason = "invalid_article_schema"
+        except (ValueError, RecursionError, OverflowError):
+            reason = "invalid_article_payload"
+        receipt = dict(id=receipt_id, cluster_generation=transport.cluster_generation,
+                       topic=transport.topic, partition=transport.partition, offset=transport.offset,
+                       kafka_timestamp=kafka_timestamp, received_at=received_at, payload_hash=digest,
+                       payload_json=value if normalized else None, origin=origin)
+        inserted = await self.session.scalar(insert(tables.ingest_receipts).values(**receipt)
+            .on_conflict_do_nothing().returning(tables.ingest_receipts.c.id))
+        if inserted is None:
+            stored = (await self.session.execute(select(tables.ingest_receipts)
+                .where(tables.ingest_receipts.c.id == receipt_id))).mappings().one()
+            if stored["payload_hash"] != digest or stored["origin"] != origin:
+                raise ValueError("transport_payload_conflict")
+            quarantined = await self.session.scalar(select(tables.quarantine_records.c.receipt_id)
+                .where(tables.quarantine_records.c.receipt_id == receipt_id))
+            return IngestOutcome(receipt_id, duplicate=True, quarantined=quarantined is not None)
+        if reason:
+            await self.session.execute(insert(tables.quarantine_records).values(
+                receipt_id=receipt_id, reason=reason, preview=preview(wire), payload_hash=digest))
+            return IngestOutcome(receipt_id, quarantined=True)
+
+        revision = normalized.revision
+        observation = normalized.observation
+        # Serializes only the affected URL, including absent latest/revision rows.
+        # PostgreSQL releases this lock at transaction end; hash collisions are safe.
+        await self.session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:url_hash, 0))"),
+                                   {"url_hash": revision["url_hash"]})
+        prior_revision = (await self.session.execute(select(tables.article_revisions)
+            .where(tables.article_revisions.c.id == revision["id"]))).mappings().one_or_none()
+        if prior_revision is None:
+            await self.session.execute(insert(tables.article_revisions).values(**revision))
+        elif revision["provenance"]["canonical_order"] > prior_revision["provenance"]["canonical_order"]:
+            # Raw source fields supersede enriched placeholders without touching
+            # separately stored model results. Stable source order resolves ties.
+            await self.session.execute(update(tables.article_revisions)
+                .where(tables.article_revisions.c.id == revision["id"])
+                .values(**revision, updated_at=func.now()))
+        existing = (await self.session.execute(select(tables.article_observations)
+            .where(tables.article_observations.c.event_id == observation["event_id"]))).mappings().one_or_none()
+        if existing is None:
+            await self.session.execute(insert(tables.article_observations).values(**observation))
+        else:
+            if existing["revision_id"] != revision["id"]:
+                raise ValueError("event_revision_conflict")
+            # An enriched placeholder is replaced by authoritative raw observation
+            # metadata once available. Repeat deliveries never remove raw linkage.
+            replace = (observation["raw_receipt_id"] is not None and
+                       (existing["raw_receipt_id"] is None or
+                        observation["raw_receipt_id"] < existing["raw_receipt_id"]))
+            if replace:
+                await self.session.execute(update(tables.article_observations)
+                    .where(tables.article_observations.c.event_id == observation["event_id"])
+                    .values(**observation, updated_at=func.now()))
+        if normalized.result:
+            result = normalized.result
+            previous = (await self.session.execute(select(tables.inference_results)
+                .where(tables.inference_results.c.id == result["id"]))).mappings().one_or_none()
+            if previous is None:
+                await self.session.execute(insert(tables.inference_results).values(**result))
+            elif previous["revision_id"] != revision["id"] or previous["input_event_id"] != result["input_event_id"]:
+                raise ValueError("processing_revision_conflict")
+            elif result["result_order"] > previous["result_order"]:
+                await self.session.execute(update(tables.inference_results)
+                    .where(tables.inference_results.c.id == result["id"])
+                    .values(**result, updated_at=func.now()))
+            await self.session.execute(insert(tables.inference_attempts).values(**normalized.attempt))
+        await self._refresh_latest(revision["url_hash"])
+        return IngestOutcome(receipt_id, revision_id=revision["id"], event_id=observation["event_id"],
+                             processing_id=normalized.result["id"] if normalized.result else None)
+
+    async def _refresh_latest(self, url_hash: str) -> None:
+        obs = tables.article_observations
+        rev = tables.article_revisions
+        # Extract typed keys so PostgreSQL JSONB's object/string comparison rules
+        # do not accidentally define business ordering.
+        key = obs.c.ordering_key
+        observation = (await self.session.execute(select(obs).join(rev, obs.c.revision_id == rev.c.id)
+            .where(rev.c.url_hash == url_hash)
+            .order_by(key[0].as_string().desc(), key[1].as_string().desc(), key[2].as_string().desc(),
+                      cast(key[3].as_string(), BigInteger).desc(), cast(key[4].as_string(), BigInteger).desc(), key[5].as_string().desc())
+            .limit(1))).mappings().one()
+        results = tables.inference_results
+        order = results.c.result_order
+        result_id = await self.session.scalar(select(results.c.id)
+            .where(results.c.revision_id == observation["revision_id"])
+            .order_by(order[0].as_integer().desc(), order[1].as_string().desc(),
+                      order[2].as_string().desc(), results.c.id.desc()).limit(1))
+        values = dict(url_hash=url_hash, observation_id=observation["event_id"],
+                      revision_id=observation["revision_id"], result_id=result_id,
+                      ordering_key=observation["ordering_key"])
+        await self.session.execute(insert(tables.article_latest).values(**values)
+            .on_conflict_do_update(index_elements=["url_hash"], set_={**values, "updated_at": func.now()}))

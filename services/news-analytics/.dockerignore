@@ -2,6 +2,9 @@
 !Dockerfile
 !pyproject.toml
 !requirements.lock
+!alembic.ini
+!migrations/
+!migrations/**
 !app/
 !app/**
 !tests/
