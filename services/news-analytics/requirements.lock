@@ -2,6 +2,10 @@
 # Regenerate in a clean environment after deliberate dependency updates.
 # Production: pip install -c requirements.lock .
 # Tests: pip install -c requirements.lock ".[test]"
+argon2-cffi==25.1.0
+argon2-cffi-bindings==25.1.0
+cffi==2.0.0
+pycparser==2.23
 alembic==1.18.4
 Mako==1.3.10
 MarkupSafe==3.0.3

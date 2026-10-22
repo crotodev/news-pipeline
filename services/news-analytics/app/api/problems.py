@@ -1,0 +1,65 @@
+"""Typed, secret-free API problems and per-request correlation."""
+from uuid import uuid4
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.exceptions import HTTPException
+
+
+class ProblemBody(BaseModel):
+    type: str
+    title: str
+    status: int
+    detail: str
+    request_id: str
+    errors: list[dict[str, str]] | None = None
+
+
+class Problem(Exception):
+    def __init__(self, status: int, code: str, detail: str, *, headers=None):
+        self.status, self.code, self.detail, self.headers = status, code, detail, headers
+
+
+def problem_response(request, status, code, detail, *, errors=None, headers=None):
+    titles = {401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 422: "Unprocessable Content",
+              429: "Too Many Requests", 503: "Service Unavailable", 500: "Internal Server Error"}
+    body = ProblemBody(type=f"urn:news-analytics:problem:{code}", title=titles.get(status, "Request Failed"),
+                       status=status, detail=detail, request_id=request.state.request_id, errors=errors)
+    return JSONResponse(status_code=status, content=body.model_dump(exclude_none=True),
+                        headers=headers, media_type="application/problem+json")
+
+
+def install_problems(app: FastAPI):
+    @app.middleware("http")
+    async def request_context(request: Request, call_next):
+        request.state.request_id = uuid4().hex
+        try:
+            response = await call_next(request)
+        except Exception:
+            # Do not let credential-bearing internal exceptions reach a server trace.
+            response = problem_response(request, 500, "internal_error", "Request failed")
+        response.headers["X-Request-ID"] = request.state.request_id
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.exception_handler(Problem)
+    async def handle_problem(request, error):
+        return problem_response(request, error.status, error.code, error.detail, headers=error.headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_validation(request, error):
+        # Never serialize Pydantic's input/context, which may contain passwords.
+        errors = [{"field": ".".join(str(p) for p in e["loc"]), "code": e["type"]} for e in error.errors()]
+        return problem_response(request, 422, "validation", "Request validation failed", errors=errors)
+
+    @app.exception_handler(SQLAlchemyError)
+    async def handle_database(request, error):
+        return problem_response(request, 503, "dependency_unavailable", "Database unavailable")
+
+    @app.exception_handler(HTTPException)
+    async def handle_http(request, error):
+        return problem_response(request, error.status_code, "http_error", "Request could not be completed")

@@ -36,9 +36,32 @@ class Settings(BaseSettings):
     prometheus_url: AnyHttpUrl | None = None
     auth_mode: Literal["local", "oidc"] = "local"
     session_secret: SecretStr
+    session_ttl_seconds: int = Field(default=28800, ge=60, le=604800)
+    session_cookie_secure: bool = False
+    trusted_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000", "http://localhost:8000", "http://127.0.0.1:8000"])
+    login_rate_limit: int = Field(default=10, ge=1, le=100)
+    login_rate_window_seconds: int = Field(default=300, ge=1, le=3600)
+    login_rate_max_keys: int = Field(default=10000, ge=1, le=100000)
     oidc_issuer_url: AnyHttpUrl | None = None
     oidc_client_id: str | None = None
     oidc_client_secret: SecretStr | None = None
+
+    @field_validator("trusted_origins")
+    @classmethod
+    def validate_trusted_origins(cls, value: list[str]) -> list[str]:
+        if not 1 <= len(value) <= 100:
+            raise ValueError("trusted_origins requires between 1 and 100 origins")
+        for origin in value:
+            try:
+                parsed = urlsplit(origin)
+                if (parsed.scheme not in {"http", "https"} or not parsed.hostname
+                        or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment
+                        or "*" in origin or any(c.isspace() for c in origin)
+                        or parsed.port is not None and not 1 <= parsed.port <= 65535):
+                    raise ValueError
+            except ValueError:
+                raise ValueError("trusted_origins must contain exact HTTP(S) origins without paths") from None
+        return value
 
     @field_validator("database_url")
     @classmethod
