@@ -150,7 +150,7 @@ async def test_invalid_specs_rejected(article_env, params):
     ],
 )
 async def test_keyset_pages_are_unique_stable_with_nulls(article_env, grain, sort):
-    from app.models.articles import article_revisions, inference_results
+    from app.models.articles import article_revisions, article_observations, inference_results
 
     _, client, factory, _, outcomes = article_env
     async with factory() as session:
@@ -158,6 +158,11 @@ async def test_keyset_pages_are_unique_stable_with_nulls(article_env, grain, sor
             update(article_revisions)
             .where(article_revisions.c.url.endswith("/4"))
             .values(scraped_at=None, published_at=None)
+        )
+        await session.execute(
+            update(article_observations)
+            .where(article_observations.c.revision_id == outcomes[4].revision_id)
+            .values(scraped_at=None)
         )
         await session.execute(
             update(inference_results)
@@ -493,3 +498,104 @@ async def test_watermark_detects_earlier_transaction_committing_after_first_page
     third = await client.get("/api/v1/articles", params={"limit": 2, "cursor": second.json()["next_cursor"]})
     assert third.status_code == 200, third.text
     assert third.json()["refresh_required"] is False
+
+
+@pytest_asyncio.fixture
+async def receipt_clock_env(auth_env):
+    """One revision, three independent raw observations, and unknown transport."""
+    import json
+    from app.domain.normalization import Transport
+    from app.repositories.articles import ArticleRepository
+    from app.models.articles import article_revisions
+
+    _, client, factory = auth_env
+    await add_user(factory)
+    await login(client)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    early = now - timedelta(days=3)
+    late = now - timedelta(days=1)
+    expected = {}
+    known = []
+    async with factory() as session:
+        repo = ArticleRepository(session)
+        for offset, scraped, received in ((1, None, now - timedelta(days=5)), (2, early, now), (3, late, now)):
+            value = article()
+            value.pop("_pipeline")
+            value.pop("url_hash", None)
+            value.update(
+                url="https://example.test/repeated-scrape",
+                fingerprint="unchanged-body",
+                source="clock-source",
+                scraped_at=scraped.isoformat() if scraped else None,
+            )
+            outcome = await repo.ingest(
+                json.dumps(value).encode(), Transport("clock-test", "raw", 0, offset), received_at=received
+            )
+            known.append(outcome)
+            expected[outcome.receipt_id] = scraped
+        unresolved = await repo.ingest(b"invalid", Transport("clock-test", "raw", 0, 4), received_at=now)
+        expected[unresolved.receipt_id] = None
+        assert len({outcome.revision_id for outcome in known}) == 1
+        canonical = await session.scalar(
+            select(article_revisions.c.scraped_at).where(article_revisions.c.id == known[0].revision_id)
+        )
+        assert canonical == late
+    yield client, now, early, late, known, unresolved, expected
+
+
+@pytest.mark.asyncio
+async def test_receipt_scrape_clock_output_filters_and_null_provenance(receipt_clock_env):
+    client, now, early, late, known, unresolved, expected = receipt_clock_env
+    response = await client.get("/api/v1/articles", params={"grain": "receipt", "time_basis": "received", "limit": 200})
+    assert response.status_code == 200, response.text
+    rows = {row["receipt_id"]: row for row in response.json()["items"]}
+    assert set(rows) == set(expected)
+    for receipt_id, scraped in expected.items():
+        actual = rows[receipt_id]["scraped_at"]
+        assert (datetime.fromisoformat(actual) if actual else None) == scraped
+    assert rows[known[0].receipt_id]["observation_id"] is not None
+    assert "received_at_fallback" in rows[known[0].receipt_id]["quality_flags"]
+    assert rows[unresolved.receipt_id]["observation_id"] is None
+    assert "unresolved_receipt" in rows[unresolved.receipt_id]["quality_flags"]
+    for outcome, scraped in ((known[1], early), (known[2], late)):
+        page = await client.get(
+            "/api/v1/articles",
+            params={
+                "grain": "receipt",
+                "time_basis": "scraped",
+                "from": (scraped - timedelta(hours=1)).isoformat(),
+                "to": (scraped + timedelta(hours=1)).isoformat(),
+            },
+        )
+        assert page.status_code == 200, page.text
+        assert [row["receipt_id"] for row in page.json()["items"]] == [outcome.receipt_id]
+        detail = await client.get("/api/v1/articles/receipt:" + outcome.receipt_id)
+        assert detail.status_code == 200, detail.text
+        assert datetime.fromisoformat(detail.json()["item"]["scraped_at"]) == scraped
+    # Latest and revision grains deliberately retain their canonical revision clock.
+    for grain in ("latest_article", "revision"):
+        page = await client.get("/api/v1/articles", params={"grain": grain})
+        assert page.status_code == 200, page.text
+        assert len(page.json()["items"]) == 1
+        assert datetime.fromisoformat(page.json()["items"][0]["scraped_at"]) == late
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sort", ["scraped_at", "-scraped_at"])
+async def test_receipt_scrape_clock_continuations(receipt_clock_env, sort):
+    client, now, early, late, known, unresolved, expected = receipt_clock_env
+    descending = sort.startswith("-")
+    nonnull = [known[2].receipt_id, known[1].receipt_id] if descending else [known[1].receipt_id, known[2].receipt_id]
+    nulls = sorted([known[0].receipt_id, unresolved.receipt_id], reverse=descending)
+    params = {"grain": "receipt", "time_basis": "received", "sort": sort, "limit": 1}
+    actual = []
+    for _ in range(4):
+        page = await client.get("/api/v1/articles", params=params)
+        assert page.status_code == 200, page.text
+        body = page.json()
+        assert body["refresh_required"] is False
+        actual.extend(row["receipt_id"] for row in body["items"])
+        if body["next_cursor"] is None:
+            break
+        params["cursor"] = body["next_cursor"]
+    assert actual == nonnull + nulls

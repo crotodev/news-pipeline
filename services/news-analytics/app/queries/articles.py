@@ -14,7 +14,11 @@ def _json_array(column):
 
 
 def article_rows(grain: str, *, body: bool = False):
-    """One row per immutable grain ID; no join can multiply a page row."""
+    """One row per immutable grain ID; no join can multiply a page row.
+
+    Receipt scrape clocks belong to the linked observation; missing clocks stay
+    null. Latest/revision grains expose their canonical revision source clock.
+    """
     rev = t.article_revisions
     obs = t.article_observations
     result = t.inference_results
@@ -148,6 +152,7 @@ def article_rows(grain: str, *, body: bool = False):
         flags = flags.op("||")(
             case((rev.c.id.is_(None), literal(["unresolved_receipt"], type_=JSONB)), else_=literal([], type_=JSONB))
         )
+    scraped = obs.c.scraped_at if grain == "receipt" else rev.c.scraped_at
     columns = [
         (literal(grain + ":") + key).label("id"),
         rev.c.id.label("revision_id"),
@@ -161,7 +166,7 @@ def article_rows(grain: str, *, body: bool = False):
         rev.c.url,
         rev.c.source,
         rev.c.published_at,
-        rev.c.scraped_at,
+        scraped.label("scraped_at"),
         received.label("received_at"),
         origin.label("origin"),
         result.c.sentiment_label,
