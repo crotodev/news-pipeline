@@ -1,5 +1,6 @@
 """Transactional PostgreSQL projection; transport and logical identities stay distinct."""
 import hashlib
+import json
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -138,6 +139,9 @@ class ArticleRepository:
                     .where(tables.inference_results.c.id == result["id"])
                     .values(**result, updated_at=func.now()))
             await self.session.execute(insert(tables.inference_attempts).values(**normalized.attempt))
+        await self.session.execute(update(tables.ingest_receipts)
+            .where(tables.ingest_receipts.c.id == receipt_id)
+            .values(revision_id=revision["id"], observation_id=observation["event_id"], updated_at=func.now()))
         await self._refresh_latest(revision["url_hash"])
         return IngestOutcome(receipt_id, revision_id=revision["id"], event_id=observation["event_id"],
                              processing_id=normalized.result["id"] if normalized.result else None)
@@ -164,3 +168,54 @@ class ArticleRepository:
                       ordering_key=observation["ordering_key"])
         await self.session.execute(insert(tables.article_latest).values(**values)
             .on_conflict_do_update(index_elements=["url_hash"], set_={**values, "updated_at": func.now()}))
+
+
+async def backfill_receipt_links(session: AsyncSession, *, limit: int = 200, after: str | None = None) -> dict:
+    """One bounded, resumable page; caller owns transaction and persistence.
+
+    Re-run the existing normalizer and only attach identities already present in
+    the projection. Null/quarantined payloads and conflicts remain unresolved.
+    No payload-derived SQL or article mutation is performed.
+    """
+    if not 1 <= limit <= 1000:
+        raise ValueError("Backfill limit must be between 1 and 1000")
+    receipts = tables.ingest_receipts
+    statement = select(receipts).where(
+        receipts.c.revision_id.is_(None), receipts.c.origin.in_(["raw", "enriched", "import"])
+    )
+    if after is not None:
+        statement = statement.where(receipts.c.id > after)
+    rows = (await session.execute(statement.order_by(receipts.c.id).limit(limit))).mappings().all()
+    linked = 0
+    for row in rows:
+        if row["payload_json"] is None:
+            continue
+        try:
+            value = decode(json.dumps(row["payload_json"], ensure_ascii=False, allow_nan=False).encode("utf-8"))
+            normalized = normalize(
+                value,
+                Transport(
+                    row["cluster_generation"], row["topic"], row["partition"], row["offset"], row["kafka_timestamp"]
+                ),
+                row["received_at"],
+                row["origin"],
+                row["payload_hash"],
+            )
+        except (ValidationError, ValueError, TypeError, KeyError, RecursionError, OverflowError):
+            continue
+        rid = normalized.revision["id"]
+        eid = normalized.observation["event_id"]
+        existing = await session.scalar(
+            select(tables.article_observations.c.event_id).where(
+                tables.article_observations.c.event_id == eid, tables.article_observations.c.revision_id == rid
+            )
+        )
+        if existing is None:
+            continue
+        await session.execute(
+            update(receipts)
+            .where(receipts.c.id == row["id"], receipts.c.revision_id.is_(None))
+            .values(revision_id=rid, observation_id=eid, updated_at=func.now())
+        )
+        linked += 1
+    return {"processed": len(rows), "linked": linked, "next_after": rows[-1]["id"] if len(rows) == limit else None}

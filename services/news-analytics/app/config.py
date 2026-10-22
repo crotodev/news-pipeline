@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     retention_rollup_days: RetentionDays = 365
     page_default: int = Field(default=50, ge=1, le=200)
     page_max: int = Field(default=200, ge=1, le=200)
+    article_timeout_ms: int = Field(default=2000, ge=100, le=60000)
+    fulltext_timeout_ms: int = Field(default=1500, ge=100, le=60000)
+    export_timeout_ms: int = Field(default=15000, ge=100, le=120000)
+    cursor_ttl_seconds: int = Field(default=900, ge=60, le=3600)
     replay_max: int = Field(default=1000, ge=1, le=1000)
     prometheus_url: AnyHttpUrl | None = None
     auth_mode: Literal["local", "oidc"] = "local"

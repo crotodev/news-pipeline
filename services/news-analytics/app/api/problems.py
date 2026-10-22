@@ -16,6 +16,7 @@ class ProblemBody(BaseModel):
     detail: str
     request_id: str
     errors: list[dict[str, str]] | None = None
+    stale: bool | None = None
 
 
 class Problem(Exception):
@@ -23,11 +24,11 @@ class Problem(Exception):
         self.status, self.code, self.detail, self.headers = status, code, detail, headers
 
 
-def problem_response(request, status, code, detail, *, errors=None, headers=None):
+def problem_response(request, status, code, detail, *, errors=None, headers=None, stale=None):
     titles = {401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 422: "Unprocessable Content",
               429: "Too Many Requests", 503: "Service Unavailable", 500: "Internal Server Error"}
     body = ProblemBody(type=f"urn:news-analytics:problem:{code}", title=titles.get(status, "Request Failed"),
-                       status=status, detail=detail, request_id=request.state.request_id, errors=errors)
+                       status=status, detail=detail, request_id=request.state.request_id, errors=errors, stale=stale)
     return JSONResponse(status_code=status, content=body.model_dump(exclude_none=True),
                         headers=headers, media_type="application/problem+json")
 
@@ -58,7 +59,8 @@ def install_problems(app: FastAPI):
 
     @app.exception_handler(SQLAlchemyError)
     async def handle_database(request, error):
-        return problem_response(request, 503, "dependency_unavailable", "Database unavailable")
+        return problem_response(request, 503, "dependency_unavailable", "Database unavailable",
+                                stale=True if request.url.path.startswith("/api/v1/articles") else None)
 
     @app.exception_handler(HTTPException)
     async def handle_http(request, error):

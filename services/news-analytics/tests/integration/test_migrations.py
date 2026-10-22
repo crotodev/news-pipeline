@@ -3,7 +3,7 @@ import os
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, inspect, text, select
 from sqlalchemy.exc import IntegrityError
 
 pytestmark = [pytest.mark.integration, pytest.mark.skipif(
@@ -50,7 +50,7 @@ def test_empty_database_upgrade_indexes_constraints_and_populated_upgrade():
                 with connection.begin_nested():
                     connection.execute(text("INSERT INTO consumer_coverage(group_name,cluster_generation,topic,partition,initial_earliest,initial_highwater,next_offset,complete_through,gaps,status) VALUES ('g','c','t',0,5,20,8,8,'[]','gapped')"))
             assert connection.scalar(text("SELECT row_cursor FROM import_manifests WHERE id='fixture'")) == 7
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0002"
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0002b_receipt_links"
             checks = inspect(connection).get_check_constraints("inference_results")
             assert {"ck_result_sentiment_score", "ck_result_category_score"} <= {c["name"] for c in checks}
             command.downgrade(config, "base")
@@ -84,5 +84,49 @@ def test_event_migration_preserves_provenance_and_backfills_observed_bounds(data
                     command.downgrade(config, "0001")
             assert connection.scalar(text("SELECT origin FROM ingest_receipts WHERE id='event'")) == "event"
             assert connection.scalar(text("SELECT observed_highwater FROM consumer_coverage")) == 5
+    finally:
+        engine.dispose()
+
+
+def test_receipt_links_upgrade_preserves_populated_0002_state(database):
+    from alembic import command
+    from alembic.config import Config
+    from app.domain.normalization import normalize,Transport
+    from app.models.articles import ingest_receipts, article_revisions, article_observations
+    from test_article_projection import article, RECEIVED
+    import hashlib, json
+
+    url, options = database
+    engine = create_engine(url, connect_args=options)
+    try:
+        with engine.begin() as connection:
+            config = Config("alembic.ini")
+            config.attributes["connection"] = connection
+            command.downgrade(config, "0002")
+            payload = article()
+            transport = Transport("migration", "raw", 0, 1)
+            digest = hashlib.sha256(json.dumps(payload).encode()).hexdigest()
+            normalized = normalize(payload, transport, RECEIVED, "raw", digest)
+            connection.execute(
+                ingest_receipts.insert().values(
+                    id=transport.receipt_id,
+                    cluster_generation="migration",
+                    topic="raw",
+                    partition=0,
+                    offset=1,
+                    received_at=RECEIVED,
+                    payload_hash=digest,
+                    payload_json=payload,
+                    origin="raw",
+                )
+            )
+            connection.execute(article_revisions.insert().values(**normalized.revision))
+            connection.execute(article_observations.insert().values(**normalized.observation))
+            command.upgrade(config, "head")
+            row = connection.execute(select(ingest_receipts)).mappings().one()
+            assert row["payload_json"] == payload and row["revision_id"] is None and row["observation_id"] is None
+            assert connection.scalar(text("SELECT count(*) FROM article_observations")) == 1
+            indexes = {index["name"] for index in inspect(connection).get_indexes("ingest_receipts")}
+            assert {"ix_receipt_received", "ix_receipt_revision", "ix_ingest_receipts_updated"} <= indexes
     finally:
         engine.dispose()

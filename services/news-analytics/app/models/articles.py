@@ -21,7 +21,9 @@ ingest_receipts = Table("ingest_receipts", metadata,
     identifier("topic", nullable=False), Column("partition", Integer, nullable=False),
     Column("offset", BigInteger, nullable=False), Column("kafka_timestamp", DateTime(timezone=True)),
     Column("received_at", DateTime(timezone=True), nullable=False), identifier("payload_hash", nullable=False),
-    Column("payload_json", JSONB), identifier("origin", nullable=False), *timestamps(),
+    Column("payload_json", JSONB), identifier("origin", nullable=False),
+    Column("revision_id", Text, ForeignKey("article_revisions.id")),
+    Column("observation_id", Text, ForeignKey("article_observations.event_id")), *timestamps(),
     UniqueConstraint("cluster_generation", "topic", "partition", "offset", name="uq_receipt_transport"),
     CheckConstraint('partition >= 0 AND "offset" >= 0', name="ck_receipt_coordinates"),
     CheckConstraint("origin IN ('raw','enriched','import','event')", name="ck_receipt_origin"))
@@ -113,3 +115,11 @@ import_manifests = Table("import_manifests", metadata,
     UniqueConstraint("path_id", "file_hash", name="uq_import_file"),
     CheckConstraint("row_cursor >= 0", name="ck_import_cursor"),
     CheckConstraint("status IN ('pending','running','completed','failed','cancelled')", name="ck_import_status"))
+
+# Bounded watermark probes and receipt continuation/history access paths.
+for table in (ingest_receipts, article_revisions, article_latest, inference_results, consumer_coverage):
+    Index("ix_"+table.name+"_updated", table.c.updated_at.desc())
+Index("ix_receipt_received", ingest_receipts.c.received_at.desc(), ingest_receipts.c.id.desc())
+Index("ix_receipt_revision", ingest_receipts.c.revision_id, ingest_receipts.c.id)
+Index("ix_revision_url", article_revisions.c.url_hash, article_revisions.c.id)
+Index("ix_article_published", article_revisions.c.published_at.desc(), article_revisions.c.id.desc())

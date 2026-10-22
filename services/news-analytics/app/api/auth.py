@@ -52,14 +52,6 @@ class LogoutResponse(BaseModel):
     status: str
 
 
-class CapabilitiesResponse(BaseModel):
-    request_id: str
-    auth_mode: str
-    permissions: list[str]
-    integrations: list[str]
-    supported_fields: list[str]
-
-
 @router.post("/auth/login", response_model=SessionResponse)
 async def login(body: LoginRequest, request: Request, response: Response,
                 session: AsyncSession = Depends(get_session)):
@@ -117,9 +109,3 @@ async def me(request: Request, principal: Principal = Depends(require_permission
         user=UserResponse(id=principal.id, email=principal.email, role=principal.role),
         permissions=list(ROLE_PERMISSIONS[principal.role]), timezone=timezone or "UTC",
         csrf_token=csrf_token(request.cookies[COOKIE_NAME], request.app.state.settings))
-
-
-@router.get("/capabilities", response_model=CapabilitiesResponse)
-async def capabilities(request: Request, principal: Principal = Depends(require_permission("read"))):
-    return CapabilitiesResponse(request_id=request.state.request_id, auth_mode=request.app.state.settings.auth_mode,
-        permissions=list(ROLE_PERMISSIONS[principal.role]), integrations=[], supported_fields=[])
