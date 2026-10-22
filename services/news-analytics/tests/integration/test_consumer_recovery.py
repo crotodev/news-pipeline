@@ -347,3 +347,82 @@ async def test_takeover_waits_for_old_transaction_then_discards_expired_write(in
     assert await count(factory, "ingest_receipts") == 0
     await new.process(Record(topic, 0, 0, wire()), replacement.token)
     assert await count(factory, "ingest_receipts") == 1
+
+
+@pytest.mark.asyncio
+async def test_offset_error_release_failure_retains_pending_recovery(ingestion_db, broker):
+    from app.ingestion.consumer import Ingestor, KafkaRunner
+    from confluent_kafka.admin import AdminClient
+    from sqlalchemy.exc import DBAPIError
+
+    factory, engine = ingestion_db
+    config, topics, create, produce = broker
+    topic = create()
+    group = "offset-outage-" + uuid4().hex
+    runner = KafkaRunner(Ingestor(factory, group=group, generation="test", topic_kinds=topics),
+                         config["bootstrap.servers"])
+    await runner.start()
+    try:
+        async def assigned():
+            return bool(runner.assignments)
+        await until(runner, assigned)
+        # Force a real broker offset error after assignment captured cursor zero.
+        await asyncio.to_thread(runner.consumer.pause, [TopicPartition(topic, 0)])
+        produce(topic, wire(), wire(), wire())
+        admin = AdminClient(config)
+        for future in admin.delete_records([TopicPartition(topic, 0, 2)]).values():
+            future.result(15)
+        await asyncio.to_thread(runner.consumer.seek, TopicPartition(topic, 0, 0))
+        await asyncio.to_thread(runner.consumer.resume, [TopicPartition(topic, 0)])
+        # Isolate release from idle lease renewal; kill the actual blocked release.
+        runner._renew_at = runner.loop.time() + 60
+        async with engine.connect() as blocker:
+            tx = await blocker.begin()
+            await blocker.execute(text("LOCK consumer_leases IN ACCESS EXCLUSIVE MODE"))
+            async def poll():
+                while True:
+                    await runner.poll_once(.1)
+            polling = asyncio.create_task(poll())
+            try:
+                async with factory() as killer:
+                    pid = None
+                    for _ in range(300):
+                        pid = await killer.scalar(text("SELECT pid FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE 'UPDATE consumer_leases%' LIMIT 1"))
+                        await killer.rollback()
+                        if pid:
+                            break
+                        await asyncio.sleep(.03)
+                    assert pid, "offset error did not reach PostgreSQL lease release"
+                    await killer.execute(text("SELECT pg_terminate_backend(:pid)"), {"pid": pid})
+                    await killer.commit()
+                with pytest.raises(DBAPIError):
+                    await polling
+            finally:
+                if not polling.done():
+                    polling.cancel()
+                    await asyncio.gather(polling, return_exceptions=True)
+                await tx.rollback()
+        assert runner.status == "database_unavailable"
+        assert runner.assignments == {}
+        assert runner.pending == {(topic, 0)}
+        async def recovered():
+            return runner.status == "recovery_required"
+        await until(runner, recovered)
+        for _ in range(3):
+            await runner.poll_once(.1)
+            assert runner.status == "recovery_required"
+        async with factory() as session:
+            coverage = (await session.execute(text("SELECT * FROM consumer_coverage"))).mappings().one()
+            assert coverage["status"] == "gapped"
+            assert coverage["next_offset"] == 0
+            assert coverage["observed_earliest"] == 2
+            assert coverage["gaps"] == [{"start": 0, "end": 2, "reason": "retention"}]
+            assert await session.scalar(text("SELECT next_offset FROM consumer_offsets")) == 0
+        assert await count(factory, "ingest_receipts") == 0
+        inspector = Consumer(config | {"group.id": group, "enable.auto.commit": False})
+        try:
+            assert inspector.committed([TopicPartition(topic, 0)], timeout=10)[0].offset < 0
+        finally:
+            inspector.close()
+    finally:
+        await runner.close()

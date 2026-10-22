@@ -91,7 +91,7 @@ class Ingestor:
                     gaps = _gap(gaps, cursor, earliest, "retention")
                 elif cursor > highwater:
                     gaps = _gap(gaps, highwater, cursor, "offset_regression")
-                status = "gapped" if gaps else ("complete" if cursor >= highwater else "catching_up")
+                status = "gapped" if gaps else ("complete" if cursor >= coverage["initial_highwater"] else "catching_up")
                 await session.execute(update(consumer_coverage).where(identity.where(consumer_coverage))
                     .values(observed_earliest=earliest, observed_highwater=highwater,
                             gaps=gaps, status=status, updated_at=func.clock_timestamp()))
@@ -270,8 +270,9 @@ class KafkaRunner:
                 if owned:
                     self.pending.remove(key)
                     self.assignments[key] = owned
-                    await asyncio.to_thread(self.consumer.seek, TopicPartition(*key, max(low, owned.next_offset)))
+                    # Gaps stay paused; offset-reset errors can stop Kafka fetching.
                     if not owned.recovery_required:
+                        await asyncio.to_thread(self.consumer.seek, TopicPartition(*key, owned.next_offset))
                         await asyncio.to_thread(self.consumer.resume, [TopicPartition(*key)])
             self._retry_at = now + .5
         self._set_status()
@@ -290,11 +291,12 @@ class KafkaRunner:
                 if message.error().code() in (KafkaError._AUTO_OFFSET_RESET, KafkaError.OFFSET_OUT_OF_RANGE):
                     key = (message.topic(), message.partition())
                     owned = self.assignments.pop(key, None)
-                    if owned:
-                        await self.ingestor.leases.release(owned.token)
+                    # Preserve retry coordinates before DB release can fail.
                     self.pending.add(key)
                     await asyncio.to_thread(self.consumer.pause, [TopicPartition(*key)])
                     self.status = "recovery_required"
+                    if owned:
+                        await self.ingestor.leases.release(owned.token)
                     return
                 raise KafkaException(message.error())
             key = (message.topic(), message.partition())

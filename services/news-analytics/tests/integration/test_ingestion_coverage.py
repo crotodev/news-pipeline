@@ -1,4 +1,5 @@
 """Initial/reconnected retention boundaries remain durable and fail closed."""
+import asyncio
 import os
 from uuid import uuid4
 
@@ -115,3 +116,58 @@ async def test_noncontiguous_record_and_offset_regression_require_recovery(inges
     assert result.recovery_required
     async with factory() as session:
         assert {"start": 3, "end": 10, "reason": "offset_regression"} in await session.scalar(text("SELECT gaps FROM consumer_coverage"))
+
+
+@pytest.mark.asyncio
+async def test_reassignment_preserves_completed_initial_snapshot_when_topic_grows(ingestion_db, broker, monkeypatch):
+    from app.ingestion.consumer import Ingestor, KafkaRunner
+
+    factory, _ = ingestion_db
+    config, topics, create, produce = broker
+    topic = create()
+    produce(topic, wire(), wire())
+    group = "complete-reassign-" + uuid4().hex
+    first = KafkaRunner(Ingestor(factory, group=group, generation="test", topic_kinds=topics),
+                        config["bootstrap.servers"])
+    await first.start()
+    try:
+        async def completed():
+            async with factory() as session:
+                return await session.scalar(text("SELECT next_offset FROM consumer_offsets")) == 2
+        await until(first, completed)
+        async with factory() as session:
+            assert await session.scalar(text("SELECT status FROM consumer_coverage")) == "complete"
+    finally:
+        await first.close()
+
+    produce(topic, wire(), wire())
+    restarted = KafkaRunner(Ingestor(factory, group=group, generation="test", topic_kinds=topics),
+                            config["bootstrap.servers"])
+    original_assign = restarted._on_assign
+    def pause_after_assignment(consumer, partitions):
+        original_assign(consumer, partitions)
+        # Observe committed assignment coverage before processing can change it.
+        consumer.pause(partitions)
+    monkeypatch.setattr(restarted, "_on_assign", pause_after_assignment)
+    await restarted.start()
+    try:
+        async def reassigned():
+            return bool(restarted.assignments)
+        await until(restarted, reassigned)
+        async with factory() as session:
+            coverage = (await session.execute(text("SELECT * FROM consumer_coverage"))).mappings().one()
+            assert coverage["initial_highwater"] == 2
+            assert coverage["observed_highwater"] == 4
+            assert coverage["next_offset"] == 2
+            assert coverage["complete_through"] == 1
+            assert coverage["gaps"] == []
+            assert coverage["status"] == "complete"
+        await asyncio.to_thread(restarted.consumer.resume, [TopicPartition(topic, 0)])
+        async def advanced():
+            async with factory() as session:
+                return await session.scalar(text("SELECT next_offset FROM consumer_offsets")) > 2
+        await until(restarted, advanced)
+        async with factory() as session:
+            assert await session.scalar(text("SELECT status FROM consumer_coverage")) == "complete"
+    finally:
+        await restarted.close()
