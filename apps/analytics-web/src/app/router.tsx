@@ -3,6 +3,7 @@ import { useSession } from "./providers";
 import { AppShell, WorkspacePage, sections } from "../components/AppShell";
 import { DataState } from "../components/DataState";
 import { LoginPage } from "../features/auth/LoginPage";
+import { ArticlesPage } from "../features/articles/ArticlesPage";
 function Protected() {
   const { identity, loading, error, reload } = useSession();
   const location = useLocation();
@@ -52,7 +53,13 @@ export function AppRoutes() {
           <Route
             key={section.path}
             path={section.path}
-            element={<WorkspacePage section={section} />}
+            element={
+              section.path === "explore" ? (
+                <ArticlesPage />
+              ) : (
+                <WorkspacePage section={section} />
+              )
+            }
           />
         ))}
         <Route

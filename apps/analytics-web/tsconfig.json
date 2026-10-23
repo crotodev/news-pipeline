@@ -18,5 +18,12 @@
       "node"
     ]
   },
-  "include": ["src", "vite.config.ts", "playwright.config.ts", "e2e"]
+  "include": [
+    "src",
+    "vite.config.ts",
+    "playwright.config.ts",
+    "playwright.articles.config.ts",
+    "e2e",
+    "tests/e2e"
+  ]
 }

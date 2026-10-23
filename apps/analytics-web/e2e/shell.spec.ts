@@ -17,7 +17,29 @@ const capabilities = {
 async function session(page: Page) {
   await page.route("**/api/v1/**", (route) =>
     route.fulfill({
-      json: route.request().url().endsWith("/me") ? identity : capabilities,
+      json: route.request().url().endsWith("/me")
+        ? identity
+        : route.request().url().includes("/articles?")
+          ? {
+              request_id: "fixture-r",
+              as_of: "2026-10-23T00:00:00Z",
+              observed_at: null,
+              coverage: {
+                status: "unknown",
+                provenance: "partial",
+                receipt_links: "partial",
+                partitions: [],
+                truncated: false,
+              },
+              warnings: [],
+              watermark: "fixture-w",
+              watermark_scope: "database",
+              items: [],
+              next_cursor: null,
+              refresh_required: false,
+              count: { type: "unavailable", value: null },
+            }
+          : capabilities,
     }),
   );
 }

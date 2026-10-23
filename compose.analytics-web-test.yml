@@ -1,0 +1,14 @@
+# Isolated browser API. Combine only with the root compose.analytics-test.yml.
+services:
+  tests:
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      ANALYTICS_TRUSTED_ORIGINS: '["http://127.0.0.1:3000"]'
+      ANALYTICS_LOGIN_RATE_LIMIT: "100"
+    volumes:
+      - ./apps/analytics-web/tests/e2e/serve_api.py:/workspace/services/news-analytics/serve_web_test_api.py:ro
+    # The database remains on the internal network. Only this test API is
+    # attached to a bridge so Docker Desktop can publish its loopback port.
+    networks: [analytics-test, browser-api]
+networks:
+  browser-api: {}

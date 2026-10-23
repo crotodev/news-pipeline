@@ -281,6 +281,8 @@ export function AppShell() {
               onBlur={(e) => {
                 const next = new URLSearchParams(params);
                 next.delete("source");
+                next.delete("sources");
+                next.delete("sources[]");
                 next.delete("cursor");
                 for (const source of e.target.value
                   .split(",")
