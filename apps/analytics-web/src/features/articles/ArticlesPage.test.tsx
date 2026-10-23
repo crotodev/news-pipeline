@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { mountExplorer, page } from "./testFixtures";
-import { decodeFilters, patchFilters } from "./filterCodec";
+import { cohortIdentity, decodeFilters, patchFilters } from "./filterCodec";
 describe("article explorer", () => {
   it("round trips chart-compatible canonical and shell filters without dropping a cohort", () => {
     const params = new URLSearchParams(
@@ -122,4 +122,128 @@ it("preserves repeated list filters when applying an unchanged chart cohort", as
   );
   expect(parsed.category_labels).toEqual(["politics", "science"]);
   expect(parsed.sentiment_labels).toEqual(["positive", "negative"]);
+});
+
+function mountPagedShell() {
+  return mountExplorer(page, {
+    shell: true,
+    search: "?range=7d&source=alpha",
+    list: (params) => {
+      const source = params.get("sources[]") ?? "alpha",
+        cursor = params.get("cursor");
+      return {
+        ...page,
+        items: [{ ...page.items[0], title: `${source} ${cursor ?? "first"}` }],
+        next_cursor: !cursor
+          ? `${source}-second`
+          : cursor.endsWith("second")
+            ? `${source}-third`
+            : null,
+      };
+    },
+  });
+}
+async function advanceTwoPages(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByRole("button", { name: "alpha first" });
+  await user.click(screen.getByRole("button", { name: "Next page" }));
+  await screen.findByRole("button", { name: "alpha alpha-second" });
+  await user.click(screen.getByRole("button", { name: "Next page" }));
+  await screen.findByRole("button", { name: "alpha alpha-third" });
+}
+it.each(["source", "range", "basis"])(
+  "scopes Previous to the shell %s cohort after two forward pages",
+  async (control) => {
+    const user = userEvent.setup();
+    mountPagedShell();
+    await advanceTwoPages(user);
+    if (control === "source") {
+      const source = screen.getByLabelText("Source filter");
+      await user.clear(source);
+      await user.type(source, "beta");
+      await user.tab();
+    } else if (control === "range")
+      await user.selectOptions(screen.getByLabelText("Time range"), "30d");
+    else
+      await user.selectOptions(
+        screen.getByLabelText("Time basis"),
+        "published",
+      );
+    await screen.findByRole("button", {
+      name: control === "source" ? "beta first" : "alpha first",
+    });
+    expect(
+      screen.getByRole("button", { name: "Previous page" }),
+    ).toBeDisabled();
+  },
+);
+it("synchronizes Previous with browser back and forward within a cohort", async () => {
+  const user = userEvent.setup();
+  mountPagedShell();
+  await advanceTwoPages(user);
+  await user.click(screen.getByRole("button", { name: "Browser back" }));
+  await screen.findByRole("button", { name: "alpha alpha-second" });
+  await user.click(screen.getByRole("button", { name: "Browser back" }));
+  await screen.findByRole("button", { name: "alpha first" });
+  expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Browser forward" }));
+  await screen.findByRole("button", { name: "alpha alpha-second" });
+  await user.click(screen.getByRole("button", { name: "Previous page" }));
+  await screen.findByRole("button", { name: "alpha first" });
+  expect(
+    new URL(
+      screen.getByTestId("url").textContent!,
+      "http://test",
+    ).searchParams.has("cursor"),
+  ).toBe(false);
+});
+it("restores only the cursor history belonging to a browser history entry after a shell change", async () => {
+  const user = userEvent.setup(),
+    fetcher = mountPagedShell();
+  await advanceTwoPages(user);
+  const source = screen.getByLabelText("Source filter");
+  await user.clear(source);
+  await user.type(source, "beta");
+  await user.tab();
+  await screen.findByRole("button", { name: "beta first" });
+  await user.click(screen.getByRole("button", { name: "Next page" }));
+  await screen.findByRole("button", { name: "beta beta-second" });
+  await user.click(screen.getByRole("button", { name: "Browser back" }));
+  await screen.findByRole("button", { name: "beta first" });
+  expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Browser back" }));
+  await screen.findByRole("button", { name: "alpha alpha-second" });
+  await user.click(screen.getByRole("button", { name: "Browser forward" }));
+  await screen.findByRole("button", { name: "beta first" });
+  expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Browser forward" }));
+  await screen.findByRole("button", { name: "beta beta-second" });
+  await user.click(screen.getByRole("button", { name: "Previous page" }));
+  await screen.findByRole("button", { name: "beta first" });
+  const calls = fetcher.mock.calls.map(
+    ([input]) => new URL(String(input), "http://test"),
+  );
+  expect(
+    calls.some(
+      (url) =>
+        url.searchParams.get("sources[]") === "beta" &&
+        url.searchParams.get("cursor")?.startsWith("alpha-"),
+    ),
+  ).toBe(false);
+});
+
+it("normalizes cursor-independent cohorts across source aliases, array order and display timezone", () => {
+  const bounds = "from=2026-10-01T00:00:00Z&to=2026-10-23T00:00:00Z";
+  const left = decodeFilters(
+    new URLSearchParams(bounds + "&source=alpha&source=beta&cursor=first"),
+  );
+  const right = decodeFilters(
+    new URLSearchParams(
+      bounds +
+        "&sources[]=beta&sources[]=alpha&cursor=second&timezone=Asia/Tokyo",
+    ),
+  );
+  expect(cohortIdentity(left)).toBe(cohortIdentity(right));
+  expect(cohortIdentity({ ...right, limit: 25 })).not.toBe(
+    cohortIdentity(left),
+  );
 });

@@ -96,3 +96,15 @@ export function patchFilters(
   }
   return next;
 }
+
+// Cursor history belongs to the normalized server query, excluding its page cursor.
+export function cohortIdentity(filters: ArticleQuery) {
+  const cohort: Record<string, unknown> = {};
+  for (const key of Object.keys(filters).sort()) {
+    if (key === "cursor") continue;
+    const value = filters[key as keyof ArticleQuery];
+    if (value !== undefined && value !== null)
+      cohort[key] = Array.isArray(value) ? [...value].sort() : value;
+  }
+  return JSON.stringify(cohort);
+}

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useSession } from "../../app/providers";
 import { ApiProblem } from "../../lib/api";
@@ -9,15 +9,15 @@ import { DataState } from "../../components/DataState";
 import { ArticleFilters } from "./ArticleFilters";
 import { ArticleTable } from "./ArticleTable";
 import { ArticleDrawer } from "./ArticleDrawer";
-import { decodeFilters, patchFilters } from "./filterCodec";
+import { cohortIdentity, decodeFilters, patchFilters } from "./filterCodec";
 import type { ArticleRow } from "./columns";
 import "./articles.css";
 export function ArticlesPage() {
   const { api, identity } = useSession();
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
   const [anchor, setAnchor] = useState(() => new Date()),
-    [selected, setSelected] = useState<string | null>(null),
-    [previous, setPrevious] = useState<string[]>([]);
+    [selected, setSelected] = useState<string | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null),
     search = params.toString();
   const decoded = useMemo(() => {
@@ -31,6 +31,17 @@ export function ArticlesPage() {
     }
   }, [search, anchor]);
   const filters = decoded.filters || {};
+  const cohort = cohortIdentity(filters);
+  // Browser history restores each page's own cursor trail. Shell changes create
+  // a new entry/state; the cohort and cursor guards reject carried-over trails.
+  const pagination = location.state?.articlePagination;
+  const previous: string[] =
+    pagination?.cohort === cohort &&
+    pagination.cursor === (filters.cursor ?? "") &&
+    Array.isArray(pagination.previous) &&
+    pagination.previous.every((cursor: unknown) => typeof cursor === "string")
+      ? pagination.previous
+      : [];
   const zone = readFilters(params, "/explore", identity?.timezone).timezone;
   const query = useQuery({
     queryKey: queryKeys.articles(filters),
@@ -42,8 +53,19 @@ export function ArticlesPage() {
     setSelected(row.id);
   }, []);
   function update(next: URLSearchParams) {
-    setPrevious([]);
-    setParams(next);
+    setParams(next, { state: { ...location.state, articlePagination: null } });
+  }
+  function navigatePage(next: URLSearchParams, previous: string[]) {
+    setParams(next, {
+      state: {
+        ...location.state,
+        articlePagination: {
+          cohort,
+          cursor: next.get("cursor") ?? "",
+          previous,
+        },
+      },
+    });
   }
   const data = query.data;
   const error =
@@ -201,9 +223,9 @@ export function ArticlesPage() {
                   onClick={() => {
                     const stack = [...previous],
                       cursor = stack.pop()!;
-                    setPrevious(stack);
-                    setParams(
+                    navigatePage(
                       patchFilters(params, { cursor: cursor || null }, true),
+                      stack,
                     );
                   }}
                 >
@@ -212,8 +234,7 @@ export function ArticlesPage() {
                 <button
                   disabled={!data.next_cursor || query.isFetching}
                   onClick={() => {
-                    setPrevious([...previous, params.get("cursor") || ""]);
-                    setParams(
+                    navigatePage(
                       patchFilters(
                         params,
                         {
@@ -224,6 +245,7 @@ export function ArticlesPage() {
                         },
                         true,
                       ),
+                      [...previous, params.get("cursor") || ""],
                     );
                   }}
                 >

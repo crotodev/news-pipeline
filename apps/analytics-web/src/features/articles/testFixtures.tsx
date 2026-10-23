@@ -1,8 +1,9 @@
 import { vi } from "vitest";
 import { render } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { AppProviders } from "../../app/providers";
 import { ApiClient, type ArticleList, type ArticleDetail } from "../../lib/api";
+import { AppRoutes } from "../../app/router";
 import { ArticlesPage } from "./ArticlesPage";
 export const item = {
   id: "latest_article:a",
@@ -65,6 +66,8 @@ export function mountExplorer(
     history?: ArticleList;
     error?: number;
     search?: string;
+    shell?: boolean;
+    list?: (params: URLSearchParams) => ArticleList;
   } = {},
 ) {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(480);
@@ -81,9 +84,18 @@ export function mountExplorer(
         }
       : /\/(lineage|revisions)\?/.test(path)
         ? (overrides.history ?? response)
-        : path.includes("/articles/")
-          ? { ...response, item: { ...item, ...overrides.detail } }
-          : response;
+        : path.endsWith("/capabilities")
+          ? {
+              auth_mode: "local",
+              supported_fields: ["q"],
+              unavailable_features: [],
+              integrations: [],
+            }
+          : path.includes("/articles?") && overrides.list
+            ? overrides.list(new URL(path, "http://test").searchParams)
+            : path.includes("/articles/")
+              ? { ...response, item: { ...item, ...overrides.detail } }
+              : response;
     if (overrides.error && path.includes("/articles?"))
       return new Response(
         JSON.stringify({
@@ -103,10 +115,26 @@ export function mountExplorer(
       ]}
     >
       <AppProviders client={new ApiClient(fetcher)}>
-        <ArticlesPage />
+        {overrides.shell ? (
+          <>
+            <AppRoutes />
+            <HistoryNavigation />
+          </>
+        ) : (
+          <ArticlesPage />
+        )}
         <Location />
       </AppProviders>
     </MemoryRouter>,
   );
   return fetcher;
+}
+function HistoryNavigation() {
+  const navigate = useNavigate();
+  return (
+    <>
+      <button onClick={() => navigate(-1)}>Browser back</button>
+      <button onClick={() => navigate(1)}>Browser forward</button>
+    </>
+  );
 }

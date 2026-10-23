@@ -224,3 +224,60 @@ test("receipt grain, unavailable content and mobile layout", async ({
     fullPage: true,
   });
 });
+
+test("cursor history stays scoped through shell filters and browser Back Forward", async ({
+  page,
+}) => {
+  const failures: number[] = [];
+  page.on("response", (response) => {
+    if (
+      response.url().includes("/api/v1/articles?") &&
+      response.status() >= 400
+    )
+      failures.push(response.status());
+  });
+  await signIn(page, "?source=alpha&limit=5&sort=title");
+  const next = page.getByRole("button", { name: "Next page", exact: true }),
+    previous = page.getByRole("button", { name: "Previous page", exact: true });
+  await next.click();
+  await expect(page.locator("tbody .article-title").first()).toHaveText(
+    "Climate policy 12",
+  );
+  const alphaSecond = page.url();
+  await next.click();
+  await expect(page.locator("tbody .article-title").first()).toHaveText(
+    "Climate policy 22",
+  );
+  const source = page.getByLabel("Source filter");
+  await source.fill("beta");
+  await source.press("Enter");
+  await expect(page.locator("tbody .article-title").first()).toHaveText(
+    "Climate policy 00",
+  );
+  await expect(previous).toBeDisabled();
+  const betaFirst = page.url();
+  await next.click();
+  await expect(page.locator("tbody .article-title").first()).toHaveText(
+    "Climate policy 09",
+  );
+  const betaSecond = page.url();
+  await page.goBack();
+  await expect(page).toHaveURL(betaFirst);
+  await expect(previous).toBeDisabled();
+  await page.goBack();
+  await expect(page).toHaveURL(alphaSecond);
+  await expect(previous).toBeEnabled();
+  await page.goForward();
+  await expect(page).toHaveURL(betaFirst);
+  await expect(previous).toBeDisabled();
+  await page.goForward();
+  await expect(page).toHaveURL(betaSecond);
+  await expect(previous).toBeEnabled();
+  await previous.click();
+  await expect(page.locator("tbody .article-title").first()).toHaveText(
+    "Climate policy 00",
+  );
+  await expect(page).not.toHaveURL(/cursor=/);
+  await expect(source).toHaveValue("beta");
+  expect(failures).toEqual([]);
+});
