@@ -12,6 +12,7 @@
   --accent: #a4482f;
   --accent-soft: #f4e8df;
   --rail: #202c25;
+  --rail-focus: #f3c5a7;
   --rail-muted: #a7b5a9;
   --green: #79c9a2;
   color-scheme: light;
@@ -1004,4 +1005,8 @@ main#main-content {
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+
+.sidebar :focus-visible {
+  outline-color: var(--rail-focus);
 }

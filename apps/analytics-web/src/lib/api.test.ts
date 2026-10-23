@@ -25,18 +25,16 @@ describe("authenticated API boundary", () => {
   it("preserves typed problems and emits expiry", async () => {
     const expired = vi.fn();
     const api = new ApiClient(
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response(
-            JSON.stringify({
-              type: "urn:news-analytics:problem:expired",
-              detail: "Session expired",
-              request_id: "req-1",
-            }),
-            { status: 401 },
-          ),
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            type: "urn:news-analytics:problem:expired",
+            detail: "Session expired",
+            request_id: "req-1",
+          }),
+          { status: 401 },
         ),
+      ),
     );
     api.onExpired = expired;
     api.setCsrf("old");
@@ -66,5 +64,73 @@ describe("authenticated API boundary", () => {
     expect(queryKeys.articles({ sources: ["A"], cursor: "next" })).not.toEqual(
       queryKeys.articles({ sources: ["A"] }),
     );
+  });
+});
+
+describe("cancellation during error-body consumption", () => {
+  it.each([401, 503])(
+    "preserves an aborted %i body without expiring the session",
+    async (status) => {
+      const controller = new AbortController();
+      const abort = new DOMException("Body read canceled", "AbortError");
+      let started!: () => void;
+      const bodyStarted = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const body = new ReadableStream<Uint8Array>({
+        start(stream) {
+          controller.signal.addEventListener(
+            "abort",
+            () => stream.error(abort),
+            { once: true },
+          );
+        },
+      });
+      const response = new Response(body, { status });
+      const consume = response.json.bind(response);
+      vi.spyOn(response, "json").mockImplementation(() => {
+        started();
+        return consume();
+      });
+      const api = new ApiClient(vi.fn().mockResolvedValue(response));
+      const expired = vi.fn();
+      api.onExpired = expired;
+      api.setCsrf("current-session");
+      const request = api.me(controller.signal);
+      const canceled = expect(request).rejects.toBe(abort);
+      await bodyStarted;
+      controller.abort(abort);
+      await canceled;
+      expect(expired).not.toHaveBeenCalled();
+      expect(api.csrfToken).toBe("current-session");
+    },
+  );
+  it.each(["malformed", "parsed"])(
+    "checks the signal before handling a %s error body",
+    async (kind) => {
+      const controller = new AbortController();
+      const abort = new DOMException("Stale response canceled", "AbortError");
+      const response = new Response(null, { status: 401 });
+      vi.spyOn(response, "json").mockImplementation(async () => {
+        controller.abort(abort);
+        if (kind === "malformed") throw new SyntaxError("Incomplete JSON");
+        return { detail: "Session required" };
+      });
+      const api = new ApiClient(vi.fn().mockResolvedValue(response));
+      api.onExpired = vi.fn();
+      api.setCsrf("current-session");
+      await expect(api.me(controller.signal)).rejects.toBe(abort);
+      expect(api.onExpired).not.toHaveBeenCalled();
+      expect(api.csrfToken).toBe("current-session");
+    },
+  );
+  it("preserves a body AbortError even when no signal was supplied", async () => {
+    const abort = new DOMException("Body canceled", "AbortError");
+    const response = new Response(null, { status: 401 });
+    vi.spyOn(response, "json").mockRejectedValue(abort);
+    const api = new ApiClient(vi.fn().mockResolvedValue(response));
+    api.onExpired = vi.fn();
+    await expect(api.me()).rejects.toBe(abort);
+    expect(api.onExpired).not.toHaveBeenCalled();
   });
 });

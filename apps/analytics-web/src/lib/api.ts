@@ -59,13 +59,23 @@ export class ApiClient {
       credentials: "same-origin",
       cache: "no-store",
     });
+    options.signal?.throwIfAborted();
     if (!response.ok) {
       let body: Partial<Problem> = {};
       try {
         body = await response.json();
-      } catch {
+      } catch (error) {
+        if (
+          error &&
+          typeof error === "object" &&
+          "name" in error &&
+          error.name === "AbortError"
+        )
+          throw error;
+        options.signal?.throwIfAborted();
         /* Redacted generic message for non-JSON gateway errors. */
       }
+      options.signal?.throwIfAborted();
       if (response.status === 401 && expire) {
         this.setCsrf(null);
         this.onExpired?.();
