@@ -1,0 +1,3 @@
+src/lib/generated/
+openapi/
+package-lock.json

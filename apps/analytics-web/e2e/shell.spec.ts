@@ -1,0 +1,140 @@
+import { test, expect, type Page } from "@playwright/test";
+// Deterministic HTTP fixtures exist only in this test harness, never in the live app.
+// Task08 owns the separate real-service integration gate.
+const identity = {
+  request_id: "fixture-r",
+  csrf_token: "fixture-csrf",
+  user: { id: "fixture-u", email: "operator@example.test", role: "admin" },
+  permissions: ["read"],
+  timezone: "UTC",
+};
+const capabilities = {
+  auth_mode: "local",
+  supported_fields: ["from", "to"],
+  unavailable_features: ["operational_events", "prometheus", "model_registry"],
+  integrations: [],
+};
+async function session(page: Page) {
+  await page.route("**/api/v1/**", (route) =>
+    route.fulfill({
+      json: route.request().url().endsWith("/me") ? identity : capabilities,
+    }),
+  );
+}
+test("desktop light/dark, keyboard, URL persistence and expiry", async ({
+  page,
+}, testInfo) => {
+  await session(page);
+  await page.setViewportSize({ width: 1440, height: 1050 });
+  await page.goto("/overview");
+  await expect(
+    page.getByRole("heading", { name: "Overview", level: 1 }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "Operational incident observations are not available in this release. Pipeline health is unknown.",
+    ),
+  ).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "Skip to content" }),
+  ).toBeFocused();
+  await page.getByLabel("Theme", { exact: true }).focus();
+  await page.getByLabel("Theme", { exact: true }).selectOption("light");
+  await page.screenshot({
+    path: testInfo.outputPath("overview-light.png"),
+    fullPage: true,
+  });
+  await page.getByLabel("Theme", { exact: true }).selectOption("dark");
+  await page.screenshot({
+    path: testInfo.outputPath("overview-dark.png"),
+    fullPage: true,
+  });
+  await page
+    .getByRole("combobox", { name: "Timezone", exact: true })
+    .selectOption("America/New_York");
+  await page
+    .getByRole("combobox", { name: "Compare period", exact: true })
+    .selectOption("previous");
+  await page.getByRole("link", { name: "Explore", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Explore", level: 1 }),
+  ).toBeFocused();
+  await expect(page).toHaveURL(/compare=previous/);
+  await page.reload();
+  await expect(page.getByLabel("Theme", { exact: true })).toHaveValue("dark");
+  await expect(
+    page.getByRole("combobox", { name: "Timezone", exact: true }),
+  ).toHaveValue("America/New_York");
+  await page.route("**/api/v1/capabilities", (route) =>
+    route.fulfill({
+      status: 401,
+      json: {
+        type: "urn:news-analytics:problem:session_required",
+        detail: "Session required",
+        request_id: "expired",
+      },
+    }),
+  );
+  await page.getByRole("button", { name: "Check capabilities" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Sign in to your workspace" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Your session expired. Sign in again."),
+  ).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Workspace" })).toHaveCount(
+    0,
+  );
+});
+test("mobile navigation, no horizontal overflow, unavailable state", async ({
+  page,
+}, testInfo) => {
+  await session(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/overview");
+  await expect(
+    page.getByRole("heading", { name: "Overview", level: 1 }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Workspace" }),
+  ).toBeHidden();
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("link", { name: "Alerts", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Alerts", level: 1 }),
+  ).toBeFocused();
+  await expect(
+    page.getByRole("navigation", { name: "Workspace" }),
+  ).toBeHidden();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: testInfo.outputPath("alerts-mobile.png"),
+    fullPage: true,
+  });
+});
+test("unauthenticated login screen", async ({ page }, testInfo) => {
+  await page.route("**/api/v1/me", (route) =>
+    route.fulfill({
+      status: 401,
+      json: {
+        type: "urn:news-analytics:problem:session_required",
+        detail: "Session required",
+        request_id: "r",
+      },
+    }),
+  );
+  await page.goto("/explore");
+  await expect(page).toHaveURL("/login");
+  await expect(
+    page.getByRole("heading", { name: "Sign in to your workspace" }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("login-desktop.png"),
+    fullPage: true,
+  });
+});

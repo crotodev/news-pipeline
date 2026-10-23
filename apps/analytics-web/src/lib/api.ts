@@ -1,0 +1,147 @@
+import type { components } from "./generated/api";
+type Schema = components["schemas"];
+export type Identity = Schema["IdentityResponse"];
+export type ArticleQuery = Partial<
+  Schema["ArticleFilters"] & Schema["ArticlePage"]
+>;
+export type ArticleList = Schema["ArticleListResponse"];
+export type ArticleDetail = Schema["ArticleDetailResponse"];
+export type Problem = Schema["ProblemBody"];
+// Capabilities is an unmodelled server response: validate its advertised fields at runtime.
+export interface Capabilities {
+  auth_mode: "local" | "oidc";
+  supported_fields: string[];
+  unavailable_features: string[];
+  integrations: string[];
+}
+export class ApiProblem extends Error {
+  constructor(public readonly problem: Partial<Problem> & { status: number }) {
+    super(problem.detail || "The request failed.");
+    this.name = "ApiProblem";
+  }
+}
+export function articleParams(filters: ArticleQuery): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value === undefined || value === null || value === "") continue;
+    if (Array.isArray(value))
+      for (const entry of value) params.append(key + "[]", entry);
+    else params.set(key, String(value));
+  }
+  return params;
+}
+export class ApiClient {
+  csrfToken: string | null = null;
+  onExpired?: () => void;
+  constructor(
+    private readonly fetcher: typeof fetch = globalThis.fetch.bind(globalThis),
+  ) {}
+  setCsrf(token: string | null) {
+    this.csrfToken = token;
+  }
+  private async request<T>(
+    path: string,
+    options: RequestInit = {},
+    expire = true,
+  ): Promise<T> {
+    const headers = new Headers(options.headers);
+    headers.set("Accept", "application/json, application/problem+json");
+    if (options.body) headers.set("Content-Type", "application/json");
+    if (
+      options.method &&
+      !["GET", "HEAD"].includes(options.method) &&
+      this.csrfToken
+    )
+      headers.set("X-CSRF-Token", this.csrfToken);
+    const response = await this.fetcher("/api/v1" + path, {
+      ...options,
+      headers,
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      let body: Partial<Problem> = {};
+      try {
+        body = await response.json();
+      } catch {
+        /* Redacted generic message for non-JSON gateway errors. */
+      }
+      if (response.status === 401 && expire) {
+        this.setCsrf(null);
+        this.onExpired?.();
+      }
+      throw new ApiProblem({
+        ...body,
+        status: response.status,
+        request_id:
+          body.request_id || response.headers.get("X-Request-ID") || undefined,
+      });
+    }
+    return response.json() as Promise<T>;
+  }
+  me(signal?: AbortSignal) {
+    return this.request<Identity>("/me", { signal });
+  }
+  async login(body: Schema["LoginRequest"], signal?: AbortSignal) {
+    const response = await this.request<Schema["SessionResponse"]>(
+      "/auth/login",
+      { method: "POST", body: JSON.stringify(body), signal },
+      false,
+    );
+    this.setCsrf(response.csrf_token);
+    return response;
+  }
+  async logout(signal?: AbortSignal) {
+    const response = await this.request<Schema["LogoutResponse"]>(
+      "/auth/logout",
+      { method: "POST", signal },
+    );
+    this.setCsrf(null);
+    return response;
+  }
+  async capabilities(signal?: AbortSignal): Promise<Capabilities> {
+    const value = await this.request<unknown>("/capabilities", { signal });
+    if (!value || typeof value !== "object")
+      throw new Error("Capability response is invalid.");
+    const data = value as Record<string, unknown>;
+    for (const field of [
+      "supported_fields",
+      "unavailable_features",
+      "integrations",
+    ])
+      if (
+        !Array.isArray(data[field]) ||
+        !(data[field] as unknown[]).every((entry) => typeof entry === "string")
+      )
+        throw new Error("Capability response is invalid.");
+    if (data.auth_mode !== "local" && data.auth_mode !== "oidc")
+      throw new Error("Capability response is invalid.");
+    return data as unknown as Capabilities;
+  }
+  articles(filters: ArticleQuery = {}, signal?: AbortSignal) {
+    return this.request<ArticleList>("/articles?" + articleParams(filters), {
+      signal,
+    });
+  }
+  article(id: string, signal?: AbortSignal) {
+    return this.request<ArticleDetail>("/articles/" + encodeURIComponent(id), {
+      signal,
+    });
+  }
+  history(
+    id: string,
+    kind: "lineage" | "revisions",
+    filters: ArticleQuery = {},
+    signal?: AbortSignal,
+  ) {
+    return this.request<ArticleList>(
+      "/articles/" +
+        encodeURIComponent(id) +
+        "/" +
+        kind +
+        "?" +
+        articleParams(filters),
+      { signal },
+    );
+  }
+}

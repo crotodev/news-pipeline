@@ -1,0 +1,72 @@
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { useSession } from "./providers";
+import { AppShell, WorkspacePage, sections } from "../components/AppShell";
+import { DataState } from "../components/DataState";
+import { LoginPage } from "../features/auth/LoginPage";
+function Protected() {
+  const { identity, loading, error, reload } = useSession();
+  const location = useLocation();
+  if (loading)
+    return (
+      <main className="session-loading">
+        <DataState state="loading" observedAt={null} />
+      </main>
+    );
+  if (!identity && error)
+    return (
+      <main className="session-loading">
+        <DataState
+          state="disconnected"
+          observedAt={null}
+          detail={error}
+          onRetry={() => void reload()}
+        />
+      </main>
+    );
+  if (!identity)
+    return (
+      <Navigate
+        to="/login"
+        state={{ returnTo: location.pathname + location.search }}
+        replace
+      />
+    );
+  return <AppShell />;
+}
+export function AppRoutes() {
+  const location = useLocation();
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route element={<Protected />}>
+        <Route
+          index
+          element={
+            <Navigate
+              to={{ pathname: "/overview", search: location.search }}
+              replace
+            />
+          }
+        />
+        {sections.map((section) => (
+          <Route
+            key={section.path}
+            path={section.path}
+            element={<WorkspacePage section={section} />}
+          />
+        ))}
+        <Route
+          path="*"
+          element={
+            <section>
+              <h1 id="page-title" tabIndex={-1}>
+                Page not found
+              </h1>
+              <a href="/overview">Return to overview</a>
+            </section>
+          }
+        />
+      </Route>
+    </Routes>
+  );
+}
