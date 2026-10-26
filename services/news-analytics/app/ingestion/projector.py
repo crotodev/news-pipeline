@@ -1,4 +1,4 @@
-"""Independent article handlers and bounded, receipt-only pipeline events."""
+"""Article and operational handlers inside the fenced receipt transaction."""
 import hashlib
 from datetime import datetime
 
@@ -10,6 +10,7 @@ from app.domain.contracts import validate_event
 from app.domain.normalization import Transport, preview, utc
 from app.models.articles import ingest_receipts, quarantine_records
 from app.repositories.articles import ArticleRepository, IngestOutcome
+from app.ingestion.events import project_event
 
 
 class Projector:
@@ -61,5 +62,7 @@ class Projector:
         if reason:
             await self.session.execute(insert(quarantine_records).values(
                 receipt_id=transport.receipt_id, reason=reason, preview=preview(wire), payload_hash=digest))
-        # Operational history deliberately remains unavailable until Task 10.
-        return IngestOutcome(transport.receipt_id, quarantined=reason is not None)
+        if not reason:
+            reason = await project_event(self.session, value, transport.receipt_id,
+                wire=wire, payload_hash=digest)
+        return IngestOutcome(transport.receipt_id, quarantined=bool(reason))

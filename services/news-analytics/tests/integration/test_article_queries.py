@@ -226,6 +226,8 @@ async def test_duplicate_and_unresolved_receipts_remain_visible_and_history_boun
     async with factory() as session:
         repo = ArticleRepository(session)
         value = article()
+        # Keep the raw revision inside the default seven-day history window.
+        value["scraped_at"] = now.isoformat()
         for i in (20, 21):
             await repo.ingest(json.dumps(value).encode(), Transport("query-test", "raw", 0, i), received_at=now)
         await repo.ingest(b"invalid", Transport("query-test", "raw", 0, 22), received_at=now)
