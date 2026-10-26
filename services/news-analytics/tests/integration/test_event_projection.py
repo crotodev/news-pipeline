@@ -203,3 +203,69 @@ async def test_recovery_quarantines_conflicting_old_evidence_and_continues(inges
         assert await session.scalar(text("SELECT count(*) FROM pipeline_events")) == 2
         assert await session.scalar(text("SELECT reason FROM quarantine_records")) == "logical_event_conflict"
         assert await session.scalar(text("SELECT state FROM service_observations")) == "idle"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("progress_first", [False, True])
+async def test_batch_and_progress_preserve_independent_counters(ingestion_db, progress_first):
+    from app.ingestion.projector import Projector
+    from app.domain.normalization import Transport
+    from datetime import datetime, timezone
+
+    factory, _ = ingestion_db
+    completed = event("batch.completed", "completed", {
+        "input_rows": 10, "output_rows": 8, "duration_ms": 20, "attempt": 1})
+    progress = event("stream.progress", "progress", {
+        "sequence": 2, "input_rows": 12, "processed_rows_per_second": 2,
+        "completed_offsets": []})
+    values = [progress, completed] if progress_first else [completed, progress]
+    async with factory() as session:
+        for offset, value in enumerate(values):
+            async with session.begin():
+                await Projector(session).project(json.dumps(value).encode(),
+                    Transport("test", "events", 0, offset), kind="event",
+                    received_at=datetime.now(timezone.utc))
+        row = (await session.execute(text("SELECT status,counters FROM stream_batches"))).one()
+        assert row.status == "completed"
+        assert row.counters == {"input_rows": 10, "output_rows": 8,
+                                "progress_input_rows": 12, "processed_rows_per_second": 2}
+        await session.rollback()
+        # Each event family still rejects stale snapshots after merging fields.
+        stale = [event("batch.started", "old-start", {"input_rows": 99, "attempt": 0}),
+                 event("stream.progress", "old-progress", {
+                     "sequence": 1, "input_rows": 99, "processed_rows_per_second": 99,
+                     "completed_offsets": []})]
+        for offset, value in enumerate(stale, start=2):
+            async with session.begin():
+                await Projector(session).project(json.dumps(value).encode(),
+                    Transport("test", "events", 0, offset), kind="event",
+                    received_at=datetime.now(timezone.utc))
+        assert (await session.execute(text("SELECT status,counters FROM stream_batches"))).one() == row
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("completed_first", [False, True])
+async def test_crawl_preserves_source_and_backfills_start_evidence(ingestion_db, completed_first):
+    from app.ingestion.projector import Projector
+    from app.domain.normalization import Transport
+    from datetime import datetime, timezone
+
+    factory, _ = ingestion_db
+    started = event("crawl.started", "crawl-start", {"source": "fixture", "seed_count": 1},
+                    observed="2026-10-25T10:00:00Z")
+    completed = event("crawl.completed", "crawl-complete", {
+        "pages_crawled": 3, "articles_emitted": 2, "duration_ms": 100},
+        observed="2026-10-25T10:01:00Z")
+    values = [completed, started] if completed_first else [started, completed]
+    async with factory() as session:
+        for offset, value in enumerate(values):
+            async with session.begin():
+                await Projector(session).project(json.dumps(value).encode(),
+                    Transport("test", "events", 0, offset), kind="event",
+                    received_at=datetime.now(timezone.utc))
+        row = (await session.execute(text(
+            "SELECT status,source,started_at,finished_at FROM crawl_runs"))).one()
+        assert row.status == "completed"
+        assert row.source == "fixture"
+        assert row.started_at == datetime(2026, 10, 25, 10, tzinfo=timezone.utc)
+        assert row.finished_at == datetime(2026, 10, 25, 10, 1, tzinfo=timezone.utc)

@@ -1,6 +1,6 @@
 """Transactional, idempotent operational evidence projections; never acknowledges Kafka."""
 from datetime import datetime
-from sqlalchemy import select, func
+from sqlalchemy import select, func, case
 from sqlalchemy.dialects.postgresql import insert
 from app.models import operations as t
 
@@ -48,14 +48,15 @@ class OperationsRepository:
                 status={"batch.started": "running", "batch.completed": "completed", "batch.failed": "failed"}[kind],
                 counters={k: payload[k] for k in ("input_rows", "output_rows") if k in payload},
                 timing={"observed_at": event["observed_at"], **({"duration_ms": payload["duration_ms"]} if "duration_ms" in payload else {})},
-                projection_order=order), ["checkpoint_generation", "batch_id"])
+                projection_order=order), ["checkpoint_generation", "batch_id"], merge_fields=("counters",))
         elif kind == "stream.progress":
             sequence = counter(payload, "sequence")
+            # Batch input_rows is authoritative; retain the progress observation separately.
             await self._snapshot(t.stream_batches, dict(batch,
                 source_offsets=payload["completed_offsets"],
-                counters={"input_rows": payload["input_rows"], "processed_rows_per_second": payload["processed_rows_per_second"]},
+                counters={"progress_input_rows": payload["input_rows"], "processed_rows_per_second": payload["processed_rows_per_second"]},
                 progress_order=[sequence, event["observed_at"], event["event_id"]]),
-                ["checkpoint_generation", "batch_id"], order_field="progress_order")
+                ["checkpoint_generation", "batch_id"], order_field="progress_order", merge_fields=("counters",))
         elif kind.startswith("sink."):
             await self._snapshot(t.sink_deliveries, dict(batch, sink=payload["sink"], attempt=attempt,
                 status="completed" if kind == "sink.completed" else "failed",
@@ -69,7 +70,8 @@ class OperationsRepository:
                 last_heartbeat=now, projection_order=[order[1], counter(payload, "sequence"), *order[2:]])
             if kind == "crawl.started": values["started_at"] = now
             if kind in ("crawl.completed", "crawl.failed"): values["finished_at"] = now
-            await self._snapshot(t.crawl_runs, values, ["run_id"])
+            await self._snapshot(t.crawl_runs, values, ["run_id"],
+                backfill_fields=("source", "started_at", "finished_at"))
         elif kind == "service.heartbeat":
             latency = payload.get("latency_ms")
             if latency is not None and (type(latency) not in (int, float) or not 0 <= latency < float("inf")):
@@ -87,8 +89,20 @@ class OperationsRepository:
                 provenance={"event_id": event["event_id"], "observed_at": event["observed_at"]}).on_conflict_do_nothing())
         return True
 
-    async def _snapshot(self, table, values, keys, order_field="projection_order"):
+    async def _snapshot(self, table, values, keys, order_field="projection_order", *,
+                        merge_fields=(), backfill_fields=()):
         statement = insert(table).values(**values)
-        await self.session.execute(statement.on_conflict_do_update(index_elements=[table.c[k] for k in keys],
-            set_={**{k: getattr(statement.excluded, k) for k in values if k not in keys}, "updated_at": func.now()},
-            where=table.c[order_field] < getattr(statement.excluded, order_field)))
+        newer = table.c[order_field] < getattr(statement.excluded, order_field)
+        updates = {k: getattr(statement.excluded, k) for k in values if k not in keys}
+        for name in merge_fields:
+            # Independently ordered event families own different JSON fields.
+            updates[name] = table.c[name].op("||")(updates[name])
+        if backfill_fields:
+            # Late start/identity evidence may fill gaps without regressing status.
+            updates = {name: func.coalesce(table.c[name], value) if name in backfill_fields
+                       else case((newer, value), else_=table.c[name])
+                       for name, value in updates.items()}
+        await self.session.execute(statement.on_conflict_do_update(
+            index_elements=[table.c[k] for k in keys],
+            set_={**updates, "updated_at": func.now()},
+            where=None if backfill_fields else newer))
