@@ -1,6 +1,7 @@
 """Transactional, idempotent operational evidence projections; never acknowledges Kafka."""
 from datetime import datetime
-from sqlalchemy import select, func, case
+import math
+from sqlalchemy import select, func, case, cast, Text, ARRAY
 from sqlalchemy.dialects.postgresql import insert
 from app.models import operations as t
 
@@ -15,6 +16,28 @@ def counter(payload, name, default=0):
     if type(value) is not int or value < 0 or value > 9223372036854775807:
         raise ValueError("invalid_operational_counter")
     return value
+
+
+def order_time(value):
+    """UTC contract timestamps compare chronologically at all supported precisions."""
+    seconds, dot, fraction = value[:-1].partition(".")
+    return seconds + "." + (fraction if dot else "").ljust(9, "0") + "Z"
+
+
+def crawl_counters(payload):
+    values = {name: counter(payload, name) for name in (
+        "pages_crawled", "articles_emitted", "seed_count", "articles_extracted",
+        "delivery_submitted", "delivery_acknowledged", "delivery_failed",
+        "delivery_pending", "delivery_unknown") if name in payload}
+    for name, allowed in (
+        ("request_status_families", {"1xx", "2xx", "3xx", "4xx", "5xx", "other"}),
+        ("rejection_reasons", {"dropped", "item_error"})):
+        if name in payload:
+            nested = payload[name]
+            if not isinstance(nested, dict) or set(nested) - allowed:
+                raise ValueError("invalid_crawl_counters")
+            values[name] = {key: counter(nested, key) for key in nested}
+    return values
 
 
 class OperationsRepository:
@@ -41,7 +64,7 @@ class OperationsRepository:
             if any(prior[k] != v for k, v in values.items() if k != "receipt_id"):
                 raise ValueError("logical_event_conflict")
             return False
-        order = [attempt, int(kind.endswith(("completed", "failed"))), event["observed_at"], event["event_id"]]
+        order = [attempt, int(kind.endswith(("completed", "failed"))), order_time(event["observed_at"]), event["event_id"]]
         batch = dict(checkpoint_generation=event["checkpoint_generation"], batch_id=event["batch_id"])
         if kind.startswith("batch."):
             await self._snapshot(t.stream_batches, dict(batch,
@@ -55,7 +78,7 @@ class OperationsRepository:
             await self._snapshot(t.stream_batches, dict(batch,
                 source_offsets=payload["completed_offsets"],
                 counters={"progress_input_rows": payload["input_rows"], "processed_rows_per_second": payload["processed_rows_per_second"]},
-                progress_order=[sequence, event["observed_at"], event["event_id"]]),
+                progress_order=[sequence, order_time(event["observed_at"]), event["event_id"]]),
                 ["checkpoint_generation", "batch_id"], order_field="progress_order", merge_fields=("counters",))
         elif kind.startswith("sink."):
             await self._snapshot(t.sink_deliveries, dict(batch, sink=payload["sink"], attempt=attempt,
@@ -66,12 +89,12 @@ class OperationsRepository:
         elif kind.startswith("crawl.") and event["run_id"]:
             values = dict(run_id=event["run_id"], source=payload.get("source"),
                 status="completed" if kind == "crawl.completed" else "failed" if kind == "crawl.failed" else "running",
-                counters={k: payload[k] for k in ("pages_crawled", "articles_emitted", "seed_count") if k in payload},
+                counters=crawl_counters(payload),
                 last_heartbeat=now, projection_order=[order[1], counter(payload, "sequence"), *order[2:]])
             if kind == "crawl.started": values["started_at"] = now
             if kind in ("crawl.completed", "crawl.failed"): values["finished_at"] = now
             await self._snapshot(t.crawl_runs, values, ["run_id"],
-                backfill_fields=("source", "started_at", "finished_at"))
+                backfill_fields=("source", "started_at", "finished_at"), merge_fields=("counters",))
         elif kind == "service.heartbeat":
             latency = payload.get("latency_ms")
             if latency is not None and (type(latency) not in (int, float) or not 0 <= latency < float("inf")):
@@ -89,10 +112,44 @@ class OperationsRepository:
                 provenance={"event_id": event["event_id"], "observed_at": event["observed_at"]}).on_conflict_do_nothing())
         return True
 
+    async def crawl_state(self, run_id, *, now, heartbeat_timeout_s):
+        """Derive interruption from explicit policy without manufacturing terminal evidence.
+
+        Task14 can expose this state; Task29 owns persisted per-source expectations.
+        An unseen run returns None, and a missing heartbeat has unknown freshness.
+        """
+        if (type(heartbeat_timeout_s) not in (int, float)
+                or not math.isfinite(heartbeat_timeout_s) or heartbeat_timeout_s <= 0
+                or now.tzinfo is None or now.utcoffset() is None):
+            raise ValueError("invalid_crawl_freshness_policy")
+        row = (await self.session.execute(select(t.crawl_runs).where(
+            t.crawl_runs.c.run_id == run_id))).mappings().one_or_none()
+        if row is None:
+            return None
+        state = dict(row)
+        state["observed_status"] = state["status"]
+        heartbeat = state["last_heartbeat"]
+        expired = heartbeat is not None and (now - heartbeat).total_seconds() > heartbeat_timeout_s
+        state["heartbeat_expired"] = expired if heartbeat is not None else None
+        if state["status"] not in ("completed", "failed") and expired:
+            state["status"] = "interrupted"
+        return state
+
     async def _snapshot(self, table, values, keys, order_field="projection_order", *,
                         merge_fields=(), backfill_fields=()):
         statement = insert(table).values(**values)
-        newer = table.c[order_field] < getattr(statement.excluded, order_field)
+        # Compare legacy variable-precision arrays chronologically too, without a
+        # migration or rewriting immutable event timestamps. Empty order arrays
+        # still sort before the first observation from that event family.
+        time_index = 1 if order_field == "progress_order" else 2
+        previous_time = table.c[order_field][time_index].astext
+        stamp = func.rtrim(previous_time, "Z")
+        normalized_time = func.concat(func.split_part(stamp, ".", 1), ".",
+            func.rpad(func.split_part(stamp, ".", 2), 9, "0"), "Z")
+        previous_order = case((previous_time.is_not(None),
+            func.jsonb_set(table.c[order_field], cast([str(time_index)], ARRAY(Text)),
+                          func.to_jsonb(normalized_time))), else_=table.c[order_field])
+        newer = previous_order < getattr(statement.excluded, order_field)
         updates = {k: getattr(statement.excluded, k) for k in values if k not in keys}
         for name in merge_fields:
             # Independently ordered event families own different JSON fields.

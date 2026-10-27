@@ -269,3 +269,76 @@ async def test_crawl_preserves_source_and_backfills_start_evidence(ingestion_db,
         assert row.source == "fixture"
         assert row.started_at == datetime(2026, 10, 25, 10, tzinfo=timezone.utc)
         assert row.finished_at == datetime(2026, 10, 25, 10, 1, tzinfo=timezone.utc)
+
+@pytest.mark.asyncio
+async def test_crawl_delivery_counters_and_heartbeat_expiry_are_read_side_only(ingestion_db):
+    from datetime import datetime, timezone
+    from app.ingestion.projector import Projector
+    from app.domain.normalization import Transport
+    from app.repositories.operations import OperationsRepository
+    factory, _ = ingestion_db
+    values = [
+        event("crawl.progress", "expired", {"source": "example.com", "sequence": 1,
+            "pages_crawled": 4, "articles_emitted": 1, "articles_extracted": 3,
+            "delivery_submitted": 3, "delivery_acknowledged": 1, "delivery_failed": 1,
+            "delivery_unknown": 1, "delivery_pending": 0,
+            "request_status_families": {"2xx": 4}, "rejection_reasons": {"dropped": 2}}, batch=None),
+        event("crawl.progress", "fresh", {"source": "idle.example", "sequence": 1,
+            "pages_crawled": 0, "articles_emitted": 0}, batch=None, observed="2026-10-25T10:01:30Z"),
+        event("crawl.completed", "completed-idle", {"source": "completed.example",
+            "pages_crawled": 0, "articles_emitted": 0, "duration_ms": 0}, batch=None),
+        event("crawl.failed", "failed-run", {"error_preview": "delivery unavailable"}, batch=None),
+    ]
+    for value, run in zip(values, ["expired-run", "fresh-run", "idle-run", "failed-run"]):
+        value["run_id"] = run
+    async with factory() as session, session.begin():
+        for offset, value in enumerate(values):
+            await Projector(session).project(json.dumps(value).encode(),
+                Transport("test", "events", 0, offset), kind="event",
+                received_at=datetime.now(timezone.utc))
+    async with factory() as session:
+        assert await session.scalar(text("SELECT counters->>'articles_extracted' FROM crawl_runs WHERE run_id='expired-run'")) == "3"
+        repository = OperationsRepository(session)
+        now = datetime(2026, 10, 25, 10, 2, tzinfo=timezone.utc)
+        expired = await repository.crawl_state("expired-run", now=now, heartbeat_timeout_s=60)
+        assert expired["status"] == "interrupted"
+        assert expired["observed_status"] == "running"
+        assert expired["finished_at"] is None
+        assert expired["counters"]["articles_extracted"] == 3
+        assert expired["counters"]["delivery_acknowledged"] == 1
+        assert expired["counters"]["delivery_failed"] == 1
+        assert expired["counters"]["delivery_unknown"] == 1
+        assert expired["counters"]["request_status_families"] == {"2xx": 4}
+        assert (await repository.crawl_state("fresh-run", now=now, heartbeat_timeout_s=60))["status"] == "running"
+        assert (await repository.crawl_state("idle-run", now=now, heartbeat_timeout_s=60))["status"] == "completed"
+        assert (await repository.crawl_state("failed-run", now=now, heartbeat_timeout_s=60))["status"] == "failed"
+        assert await repository.crawl_state("unseen", now=now, heartbeat_timeout_s=60) is None
+        with pytest.raises(ValueError):
+            await repository.crawl_state("expired-run", now=now, heartbeat_timeout_s=0)
+        assert await session.scalar(text("SELECT status FROM crawl_runs WHERE run_id='expired-run'")) == "running"
+        assert await session.scalar(text("SELECT count(*) FROM pipeline_events")) == 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_crawl_snapshot_orders_variable_precision_timestamps_chronologically(ingestion_db, reverse, legacy):
+    from datetime import datetime, timezone
+    from app.ingestion.projector import Projector
+    from app.domain.normalization import Transport
+    factory, _ = ingestion_db
+    values = [event("crawl.progress", "earlier", {"sequence": 1, "pages_crawled": 1,
+                    "articles_emitted": 0}, batch=None, observed="2026-10-25T10:00:00.1Z"),
+              event("crawl.progress", "later", {"sequence": 1, "pages_crawled": 2,
+                    "articles_emitted": 0}, batch=None, observed="2026-10-25T10:00:00.100001Z")]
+    if reverse: values.reverse()
+    async with factory() as session, session.begin():
+        for offset, value in enumerate(values):
+            await Projector(session).project(json.dumps(value).encode(), Transport("test", "events", 0, offset),
+                kind="event", received_at=datetime.now(timezone.utc))
+            if legacy and offset == 0:
+                # Existing Task10 projection arrays used the raw timestamp string.
+                await session.execute(text("UPDATE crawl_runs SET projection_order = "
+                    "jsonb_set(projection_order, '{2}', to_jsonb(CAST(:stamp AS text)))"),
+                    {"stamp": value["observed_at"]})
+        assert await session.scalar(text("SELECT counters->>'pages_crawled' FROM crawl_runs")) == "2"
