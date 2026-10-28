@@ -37,6 +37,15 @@ class Settings(BaseSettings):
     export_timeout_ms: int = Field(default=15000, ge=100, le=120000)
     cursor_ttl_seconds: int = Field(default=900, ge=60, le=3600)
     replay_max: int = Field(default=1000, ge=1, le=1000)
+    collector_host: str = "127.0.0.1"
+    collector_port: int = Field(default=9108, ge=1, le=65535)
+    collector_timeout_seconds: float = Field(default=3, ge=.01, le=30)
+    collector_interval_seconds: float = Field(default=10, ge=.1, le=300)
+    collector_freshness_seconds: float = Field(default=30, ge=1, le=3600)
+    collector_sources: list[Generation] = Field(default_factory=list, max_length=64)
+    collector_probe_urls: dict[Literal["model_api", "ollama", "spark"], AnyHttpUrl] = Field(default_factory=dict)
+    collector_model_inventory_url: AnyHttpUrl | None = None
+    collector_storage_paths: dict[Literal["checkpoint_free", "parquet_free"], str] = Field(default_factory=dict)
     prometheus_url: AnyHttpUrl | None = None
     auth_mode: Literal["local", "oidc"] = "local"
     session_secret: SecretStr

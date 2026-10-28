@@ -1,0 +1,12 @@
+# Internal network only. Do not publish collector/model endpoints to the host.
+global:
+  scrape_interval: 10s
+  scrape_timeout: 5s
+scrape_configs:
+  - job_name: pipeline-collector
+    static_configs:
+      - targets: [analytics-collector:9108]
+  - job_name: model-api
+    metrics_path: /metrics/prometheus
+    static_configs:
+      - targets: [news-model-api:9000]

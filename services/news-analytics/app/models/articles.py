@@ -29,6 +29,7 @@ ingest_receipts = Table("ingest_receipts", metadata,
     CheckConstraint("origin IN ('raw','enriched','import','event')", name="ck_receipt_origin"))
 
 consumer_offsets = Table("consumer_offsets", metadata,
+    Column("topic_id", Text),
     identifier("group_name", primary_key=True), identifier("cluster_generation", primary_key=True),
     identifier("topic", primary_key=True), Column("partition", Integer, primary_key=True),
     Column("next_offset", BigInteger, nullable=False), Column("owner_epoch", BigInteger, nullable=False),
@@ -40,6 +41,7 @@ consumer_leases = Table("consumer_leases", metadata,
     *timestamps(), CheckConstraint("epoch >= 0", name="ck_consumer_lease_epoch"))
 
 consumer_coverage = Table("consumer_coverage", metadata,
+    Column("topic_id", Text),
     identifier("group_name", primary_key=True), identifier("cluster_generation", primary_key=True),
     identifier("topic", primary_key=True), Column("partition", Integer, primary_key=True),
     Column("initial_earliest", BigInteger, nullable=False), Column("initial_highwater", BigInteger, nullable=False),

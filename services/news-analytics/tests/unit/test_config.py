@@ -89,3 +89,14 @@ def test_session_secret_minimum_boundary(length):
 def test_invalid_consumer_settings_fail_startup(change):
     with pytest.raises(ValidationError):
         Settings(**(VALID | change))
+
+
+@pytest.mark.parametrize("change", [
+    {"collector_timeout_seconds":0}, {"collector_timeout_seconds":31},
+    {"collector_interval_seconds":0}, {"collector_freshness_seconds":0},
+    {"collector_sources":["configured"]*65}, {"collector_sources":["https://article.test/id"]},
+    {"collector_probe_urls":{"arbitrary-job":"http://localhost"}},
+    {"collector_storage_paths":{"article-id":"/tmp"}},
+])
+def test_collector_configuration_budget_is_bounded(change):
+    with pytest.raises(ValidationError): Settings(**(VALID | change))

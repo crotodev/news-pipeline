@@ -50,7 +50,7 @@ def test_empty_database_upgrade_indexes_constraints_and_populated_upgrade():
                 with connection.begin_nested():
                     connection.execute(text("INSERT INTO consumer_coverage(group_name,cluster_generation,topic,partition,initial_earliest,initial_highwater,next_offset,complete_through,gaps,status) VALUES ('g','c','t',0,5,20,8,8,'[]','gapped')"))
             assert connection.scalar(text("SELECT row_cursor FROM import_manifests WHERE id='fixture'")) == 7
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0003"
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0003b_topic_identity"
             checks = inspect(connection).get_check_constraints("inference_results")
             assert {"ck_result_sentiment_score", "ck_result_category_score"} <= {c["name"] for c in checks}
             command.downgrade(config, "base")
@@ -128,5 +128,26 @@ def test_receipt_links_upgrade_preserves_populated_0002_state(database):
             assert connection.scalar(text("SELECT count(*) FROM article_observations")) == 1
             indexes = {index["name"] for index in inspect(connection).get_indexes("ingest_receipts")}
             assert {"ix_receipt_received", "ix_receipt_revision", "ix_ingest_receipts_updated"} <= indexes
+    finally:
+        engine.dispose()
+
+
+def test_topic_identity_migration_preserves_legacy_rows_without_backfill(database):
+    from alembic import command
+    from alembic.config import Config
+    url,options=database
+    engine=create_engine(url,connect_args=options)
+    try:
+        with engine.begin() as connection:
+            config=Config("alembic.ini"); config.attributes["connection"]=connection
+            command.downgrade(config,"0003")
+            connection.execute(text("INSERT INTO consumer_offsets(group_name,cluster_generation,topic,partition,next_offset,owner_epoch) VALUES ('g','c','topic',0,7,3)"))
+            connection.execute(text("INSERT INTO consumer_coverage(group_name,cluster_generation,topic,partition,initial_earliest,initial_highwater,next_offset,complete_through,gaps,status) VALUES ('g','c','topic',0,0,10,7,6,'[]','catching_up')"))
+            command.upgrade(config,"head")
+            assert connection.execute(text("SELECT next_offset,owner_epoch,topic_id FROM consumer_offsets")).one()==(7,3,None)
+            assert connection.execute(text("SELECT initial_earliest,initial_highwater,next_offset,complete_through,topic_id FROM consumer_coverage")).one()==(0,10,7,6,None)
+            command.downgrade(config,"0003")
+            assert connection.scalar(text("SELECT next_offset FROM consumer_offsets"))==7
+            command.upgrade(config,"head")
     finally:
         engine.dispose()

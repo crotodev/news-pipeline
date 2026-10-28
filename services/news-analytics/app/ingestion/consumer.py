@@ -60,7 +60,7 @@ class Ingestor:
     def capabilities(self):
         return {"operational_history": "unavailable", "operational_history_reason": "receipt_only"}
 
-    async def assign(self, topic, partition, earliest, highwater) -> Assignment | None:
+    async def assign(self, topic, partition, earliest, highwater, *, topic_id=None) -> Assignment | None:
         if topic not in self.topic_kinds or partition < 0 or earliest < 0 or highwater < earliest:
             raise ValueError("invalid_partition_boundaries")
         identity = Partition(self.group, self.generation, topic, partition)
@@ -71,22 +71,26 @@ class Ingestor:
             async with self.sessions() as session, session.begin():
                 await self.leases.lock(session, token)
                 await session.execute(insert(consumer_offsets).values(
-                    **identity.values, next_offset=earliest, owner_epoch=token.epoch)
+                    **identity.values, next_offset=earliest, owner_epoch=token.epoch, topic_id=topic_id)
                     .on_conflict_do_nothing())
-                cursor = await session.scalar(select(consumer_offsets.c.next_offset)
-                    .where(identity.where(consumer_offsets)))
+                cursor_row = (await session.execute(select(consumer_offsets)
+                    .where(identity.where(consumer_offsets)))).mappings().one()
+                cursor = cursor_row["next_offset"]
                 coverage = (await session.execute(select(consumer_coverage)
                     .where(identity.where(consumer_coverage)))).mappings().one_or_none()
                 if coverage is None:
                     gaps = _gap([], 0, earliest, "initial_retention") if earliest else []
                     await session.execute(insert(consumer_coverage).values(
-                        **identity.values, initial_earliest=earliest, initial_highwater=highwater,
+                        **identity.values, topic_id=cursor_row["topic_id"], initial_earliest=earliest, initial_highwater=highwater,
                         observed_earliest=earliest, observed_highwater=highwater,
                         next_offset=cursor, complete_through=None, gaps=gaps,
                         status="gapped" if gaps else ("complete" if cursor >= highwater else "catching_up")))
                     coverage = (await session.execute(select(consumer_coverage)
                         .where(identity.where(consumer_coverage)))).mappings().one()
                 gaps = coverage["gaps"]
+                if topic_id and any(bound and bound != topic_id for bound in
+                                    (cursor_row["topic_id"], coverage["topic_id"])):
+                    gaps = _gap(gaps, cursor, cursor, "topic_identity_mismatch")
                 if cursor < earliest:
                     gaps = _gap(gaps, cursor, earliest, "retention")
                 elif cursor > highwater:
@@ -165,6 +169,8 @@ class KafkaRunner:
     """
     def __init__(self, ingestor: Ingestor, bootstrap_servers: str, *, hook=None):
         self.ingestor, self.hook = ingestor, hook
+        from confluent_kafka.admin import AdminClient
+        self.admin = AdminClient({"bootstrap.servers": bootstrap_servers, "socket.timeout.ms": 2000})
         self.consumer = Consumer({
             "bootstrap.servers": bootstrap_servers, "group.id": ingestor.group,
             "enable.auto.commit": False, "enable.auto.offset.store": False,
@@ -198,7 +204,9 @@ class KafkaRunner:
             key = (part.topic, part.partition)
             low, high = consumer.get_watermark_offsets(part, timeout=10, cached=False)
             try:
-                owned = self._bridge(self.ingestor.assign(*key, low, high))
+                from app.collector.kafka import observed_topic_ids
+                identity = observed_topic_ids(self.admin, [part.topic]).get(part.topic)
+                owned = self._bridge(self.ingestor.assign(*key, low, high, topic_id=identity))
             except SQLAlchemyError as error:
                 # Finish assignment paused even if DB is unavailable. Retain its
                 # coordinates so recovery can retry without another rebalance.
@@ -266,7 +274,9 @@ class KafkaRunner:
             for key in list(self.pending):
                 low, high = await asyncio.to_thread(self.consumer.get_watermark_offsets,
                     TopicPartition(*key), timeout=10, cached=False)
-                owned = await self.ingestor.assign(*key, low, high)
+                from app.collector.kafka import observed_topic_ids
+                identities = await asyncio.to_thread(observed_topic_ids, self.admin, [key[0]])
+                owned = await self.ingestor.assign(*key, low, high, topic_id=identities.get(key[0]))
                 if owned:
                     self.pending.remove(key)
                     self.assignments[key] = owned
