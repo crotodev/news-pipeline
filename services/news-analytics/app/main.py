@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from app.config import Settings
 from app.api.auth import router as auth_router
 from app.api.articles import router as article_router
+from app.api.operations_read import router as operations_router
 from app.api.capabilities import router as capabilities_router
 from app.api.problems import install_problems
 from app.auth.local import LoginLimiter
@@ -39,6 +40,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_problems(app)
     app.include_router(auth_router)
     app.include_router(article_router)
+    app.include_router(operations_router)
     app.include_router(capabilities_router)
 
     @app.get("/health")

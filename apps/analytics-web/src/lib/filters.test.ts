@@ -57,3 +57,17 @@ it("accepts leap days and aware offsets without calendar normalization", () => {
       .from,
   ).toBe("2024-02-28T18:30:00.000Z");
 });
+
+import { navigationSearch } from "./filters";
+it("drops endpoint-bound cursors on navigation while preserving shared filters", () => {
+  const search = navigationSearch(
+    "?cursor=events-token&from=2026-10-01T00:00:00Z&source=alpha&timezone=UTC",
+  );
+  expect(search).not.toContain("cursor=");
+  expect(search).toContain("source=alpha");
+  expect(search).toContain("timezone=UTC");
+});
+
+it.each(["/overview", "/sources"])("uses observed defaults on %s", (path) => {
+  expect(readFilters(new URLSearchParams(), path).timeBasis).toBe("observed");
+});

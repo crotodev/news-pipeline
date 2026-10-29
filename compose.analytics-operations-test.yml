@@ -1,0 +1,58 @@
+# Task14 isolated authenticated browser/outage gate; combine with compose.analytics-test.yml.
+services:
+  tests:
+    image: analytics-test-task10-tests
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      ANALYTICS_TRUSTED_ORIGINS: '["http://127.0.0.1:3000"]'
+      ANALYTICS_LOGIN_RATE_LIMIT: "100"
+      ANALYTICS_PROMETHEUS_URL: http://prometheus:9090
+    volumes:
+      - ./services/news-analytics/app:/workspace/services/news-analytics/app:ro
+      - ./services/news-analytics/migrations:/workspace/services/news-analytics/migrations:ro
+      - ./apps/analytics-web/tests/e2e/serve_api.py:/workspace/services/news-analytics/serve_article_api.py:ro
+      - ./apps/analytics-web/tests/e2e/serve_operations_api.py:/workspace/services/news-analytics/serve_operations_api.py:ro
+      - ./apps/analytics-web/tests/e2e/record_model_outage.py:/workspace/services/news-analytics/record_model_outage.py:ro
+    command: [python, serve_operations_api.py]
+    networks: [analytics-test, operations-browser]
+  news-model-api:
+    image: analytics-task12-model-test
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      SENTIMENT_MODEL_DIR: /models/sentiment_model
+      TOPIC_MODEL_DIR: /models/topic_model
+    volumes:
+      - ./services/news-model-api/app:/app/app:ro
+      - ./services/news-model-api/models:/models:ro
+    command: [python, -m, uvicorn, app.main:app, --host, 0.0.0.0, --port, "9000", --no-access-log]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:9000/ready',timeout=3)"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 15s
+    networks: [analytics-test]
+  analytics-collector:
+    image: analytics-test-task10-tests
+    environment:
+      ANALYTICS_DATABASE_URL: postgresql+psycopg://analytics_test:analytics_test_only@postgres:5432/analytics_test
+      ANALYTICS_SESSION_SECRET: isolated-test-session-secret-at-least-32-characters
+      ANALYTICS_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ANALYTICS_COLLECTOR_HOST: 0.0.0.0
+      ANALYTICS_COLLECTOR_INTERVAL_SECONDS: "1"
+      ANALYTICS_COLLECTOR_TIMEOUT_SECONDS: "1"
+      ANALYTICS_COLLECTOR_SOURCES: '["alpha"]'
+      ANALYTICS_COLLECTOR_PROBE_URLS: '{"model_api":"http://news-model-api:9000/ready"}'
+      ANALYTICS_COLLECTOR_MODEL_INVENTORY_URL: http://news-model-api:9000/models
+    volumes:
+      - ./services/news-analytics/app:/workspace/services/news-analytics/app:ro
+    command: [python, -m, app.collector.main]
+    networks: [analytics-test]
+  prometheus:
+    image: prom/prometheus:v3.2.1@sha256:6927e0919a144aa7616fd0137d4816816d42f6b816de3af269ab065250859a62
+    volumes:
+      - ./apps/analytics-web/tests/e2e/operations-prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks: [analytics-test]
+networks:
+  operations-browser: {}

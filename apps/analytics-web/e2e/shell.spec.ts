@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 // Deterministic HTTP fixtures exist only in this test harness, never in the live app.
-// Task08 owns the separate real-service integration gate.
+// Task08/14 own separate real-service integration gates.
 const identity = {
   request_id: "fixture-r",
   csrf_token: "fixture-csrf",
@@ -19,27 +19,46 @@ async function session(page: Page) {
     route.fulfill({
       json: route.request().url().endsWith("/me")
         ? identity
-        : route.request().url().includes("/articles?")
+        : route.request().url().includes("/operations/")
           ? {
               request_id: "fixture-r",
-              as_of: "2026-10-23T00:00:00Z",
+              as_of: new Date().toISOString(),
               observed_at: null,
-              coverage: {
-                status: "unknown",
-                provenance: "partial",
-                receipt_links: "partial",
-                partitions: [],
-                truncated: false,
-              },
-              warnings: [],
-              watermark: "fixture-w",
-              watermark_scope: "database",
               items: [],
               next_cursor: null,
-              refresh_required: false,
-              count: { type: "unavailable", value: null },
+              failures: [],
+              stages: [],
+              incidents_available: false,
+              metrics: {
+                state: "unavailable",
+                observed_at: null,
+                reason: "prometheus_unconfigured",
+                series: [],
+              },
+              backlog: null,
+              analytics_lag: null,
             }
-          : capabilities,
+          : route.request().url().includes("/articles?")
+            ? {
+                request_id: "fixture-r",
+                as_of: "2026-10-23T00:00:00Z",
+                observed_at: null,
+                coverage: {
+                  status: "unknown",
+                  provenance: "partial",
+                  receipt_links: "partial",
+                  partitions: [],
+                  truncated: false,
+                },
+                warnings: [],
+                watermark: "fixture-w",
+                watermark_scope: "database",
+                items: [],
+                next_cursor: null,
+                refresh_required: false,
+                count: { type: "unavailable", value: null },
+              }
+            : capabilities,
     }),
   );
 }
@@ -54,7 +73,7 @@ test("desktop light/dark, keyboard, URL persistence and expiry", async ({
   ).toBeVisible();
   await expect(
     page.getByText(
-      "Operational incident observations are not available in this release. Pipeline health is unknown.",
+      "Incident capability is unavailable. Stored operational failures are shown below; incident evaluation is not yet enabled.",
     ),
   ).toBeVisible();
   await page.keyboard.press("Tab");
@@ -159,4 +178,63 @@ test("unauthenticated login screen", async ({ page }, testInfo) => {
     path: testInfo.outputPath("login-desktop.png"),
     fullPage: true,
   });
+});
+
+test("operational tables keep horizontal scrolling inside the narrow viewport", async ({
+  page,
+}, info) => {
+  await session(page);
+  await page.route("**/api/v1/operations/overview**", (route) =>
+    route.fulfill({
+      json: {
+        request_id: "fixture-r",
+        as_of: new Date().toISOString(),
+        observed_at: new Date().toISOString(),
+        incidents_available: false,
+        failures: [
+          {
+            event_id: "actual-model-stop",
+            kind: "batch.failed",
+            service: "news-streamer",
+            severity: "error",
+            observed_at: new Date().toISOString(),
+            run_id: "browser-run",
+            checkpoint_generation: "browser-gen",
+            batch_id: 7,
+            message_preview: "batch failed",
+          },
+        ],
+        stages: [
+          {
+            id: "sources",
+            state: "idle",
+            observed_at: new Date().toISOString(),
+          },
+          {
+            id: "model_api",
+            state: "unknown",
+            observed_at: new Date().toISOString(),
+          },
+        ],
+        metrics: {
+          state: "unavailable",
+          observed_at: null,
+          series: [],
+          reason: "prometheus_unconfigured",
+        },
+        backlog: null,
+        analytics_lag: null,
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/overview");
+  await expect(page.getByText("batch.failed", { exact: true })).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath("overview-narrow.png"),
+    fullPage: true,
+  });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
 });

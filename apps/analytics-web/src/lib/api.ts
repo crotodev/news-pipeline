@@ -7,6 +7,17 @@ export type ArticleQuery = Partial<
 export type ArticleList = Schema["ArticleListResponse"];
 export type ArticleDetail = Schema["ArticleDetailResponse"];
 export type Problem = Schema["ProblemBody"];
+export type OperationsQuery = Partial<Schema["OperationsFilters"]>;
+export type OperationsPages = {
+  overview: Schema["OverviewView"];
+  batches: Schema["BatchPage"];
+  sources: Schema["RunPage"];
+  events: Schema["EventPage"];
+};
+export type BatchDetail = Schema["BatchDetail"];
+export type RunDetail = Schema["RunDetail"];
+export type EventView = Schema["EventView"];
+export type MetricsView = Schema["MetricsView"];
 // Capabilities is an unmodelled server response: validate its advertised fields at runtime.
 export interface Capabilities {
   auth_mode: "local" | "oidc";
@@ -151,6 +162,28 @@ export class ApiClient {
         kind +
         "?" +
         articleParams(filters),
+      { signal },
+    );
+  }
+  operations<K extends keyof OperationsPages>(
+    kind: K,
+    filters: OperationsQuery = {},
+    signal?: AbortSignal,
+  ) {
+    return this.request<OperationsPages[K]>(
+      "/operations/" + kind + "?" + articleParams(filters),
+      { signal },
+    );
+  }
+  batch(generation: string, batch: number, signal?: AbortSignal) {
+    return this.request<BatchDetail>(
+      "/operations/batches/" + encodeURIComponent(generation) + "/" + batch,
+      { signal },
+    );
+  }
+  run(id: string, signal?: AbortSignal) {
+    return this.request<RunDetail>(
+      "/operations/runs/" + encodeURIComponent(id),
       { signal },
     );
   }

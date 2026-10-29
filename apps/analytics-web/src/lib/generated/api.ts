@@ -135,6 +135,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Batches */
+        get: operations["batches_api_v1_operations_batches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/batches/{generation}/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Batch */
+        get: operations["batch_api_v1_operations_batches__generation___batch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Events */
+        get: operations["events_api_v1_operations_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/metrics/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Metrics */
+        get: operations["metrics_api_v1_operations_metrics__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview */
+        get: operations["overview_api_v1_operations_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Run */
+        get: operations["run_api_v1_operations_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sources */
+        get: operations["sources_api_v1_operations_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -479,6 +598,60 @@ export interface components {
              */
             sort: string;
         };
+        /** BatchDetail */
+        BatchDetail: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            item: components["schemas"]["BatchView"];
+            /** Observed At */
+            observed_at: string | null;
+            /** Request Id */
+            request_id: string;
+        };
+        /** BatchPage */
+        BatchPage: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["BatchView"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Observed At */
+            observed_at: string | null;
+            /** Request Id */
+            request_id: string;
+        };
+        /** BatchView */
+        BatchView: {
+            /** Batch Id */
+            batch_id: number;
+            /** Checkpoint Generation */
+            checkpoint_generation: string;
+            /** Counters */
+            counters: {
+                [key: string]: number;
+            };
+            /** Observed At */
+            observed_at: string | null;
+            /** Sinks */
+            sinks: components["schemas"]["SinkView"][];
+            /** Source Offsets */
+            source_offsets: {
+                [key: string]: unknown;
+            }[];
+            /** Status */
+            status: string;
+            /** Timing */
+            timing: {
+                [key: string]: number;
+            };
+        };
         /** DatasetCoverage */
         DatasetCoverage: {
             /** Partitions */
@@ -503,6 +676,46 @@ export interface components {
             window?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** EventPage */
+        EventPage: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["EventView"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Observed At */
+            observed_at: string | null;
+            /** Request Id */
+            request_id: string;
+        };
+        /** EventView */
+        EventView: {
+            /** Batch Id */
+            batch_id: number | null;
+            /** Checkpoint Generation */
+            checkpoint_generation: string | null;
+            /** Event Id */
+            event_id: string;
+            /** Kind */
+            kind: string;
+            /** Message Preview */
+            message_preview: string;
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            /** Run Id */
+            run_id: string | null;
+            /** Service */
+            service: string;
+            /** Severity */
+            severity: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -540,6 +753,118 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** MetricPoint */
+        MetricPoint: {
+            /** Labels */
+            labels: {
+                [key: string]: string;
+            };
+            /** Name */
+            name: string;
+            /**
+             * Timestamp
+             * Format: date-time
+             */
+            timestamp: string;
+            /** Value */
+            value: number | null;
+        };
+        /** MetricsView */
+        MetricsView: {
+            /** Observed At */
+            observed_at?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Series */
+            series?: components["schemas"]["MetricPoint"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "stale" | "empty" | "unavailable" | "disconnected" | "insufficient-history";
+        };
+        /** OperationsFilters */
+        OperationsFilters: {
+            /**
+             * Batch Id
+             * @default null
+             */
+            batch_id: number | null;
+            /**
+             * Checkpoint Generation
+             * @default null
+             */
+            checkpoint_generation: string | null;
+            /**
+             * Cursor
+             * @default null
+             */
+            cursor: string | null;
+            /**
+             * From
+             * @default null
+             */
+            from: string | null;
+            /**
+             * Limit
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Q
+             * @default
+             */
+            q: string;
+            /**
+             * Run Id
+             * @default null
+             */
+            run_id: string | null;
+            /**
+             * Service
+             * @default null
+             */
+            service: string | null;
+            /**
+             * Severity
+             * @default null
+             */
+            severity: ("debug" | "info" | "warning" | "error" | "critical") | null;
+            /** Sources */
+            sources?: string[];
+            /**
+             * To
+             * @default null
+             */
+            to: string | null;
+        };
+        /** OverviewView */
+        OverviewView: {
+            /** Analytics Lag */
+            analytics_lag?: number | null;
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Backlog */
+            backlog?: number | null;
+            /** Failures */
+            failures: components["schemas"]["EventView"][];
+            /**
+             * Incidents Available
+             * @default false
+             * @constant
+             */
+            incidents_available: false;
+            metrics: components["schemas"]["MetricsView"];
+            /** Observed At */
+            observed_at: string | null;
+            /** Request Id */
+            request_id: string;
+            /** Stages */
+            stages: components["schemas"]["StageView"][];
+        };
         /** ProblemBody */
         ProblemBody: {
             /** Detail */
@@ -565,12 +890,100 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** RunDetail */
+        RunDetail: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            item: components["schemas"]["RunView"];
+            /** Observed At */
+            observed_at: string | null;
+            /** Request Id */
+            request_id: string;
+        };
+        /** RunPage */
+        RunPage: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["RunView"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Observed At */
+            observed_at: string | null;
+            /** Request Id */
+            request_id: string;
+        };
+        /** RunView */
+        RunView: {
+            /** Counters */
+            counters: {
+                [key: string]: number | {
+                    [key: string]: number;
+                };
+            };
+            /** Events */
+            events?: components["schemas"]["EventView"][];
+            /** Expectations */
+            expectations: {
+                [key: string]: number;
+            };
+            /** Finished At */
+            finished_at: string | null;
+            /** Heartbeat Expired */
+            heartbeat_expired: boolean | null;
+            /** Last Activity At */
+            last_activity_at: string | null;
+            /** Last Heartbeat */
+            last_heartbeat: string | null;
+            /** Observed Status */
+            observed_status: string;
+            /** Run Id */
+            run_id: string;
+            /** Source */
+            source: string | null;
+            /** Started At */
+            started_at: string | null;
+            /** State */
+            state: string;
+            /** Status */
+            status: string;
+        };
         /** SessionResponse */
         SessionResponse: {
             /** Csrf Token */
             csrf_token: string;
             /** Request Id */
             request_id: string;
+        };
+        /** SinkView */
+        SinkView: {
+            /** Attempt */
+            attempt: number;
+            /** Completed At */
+            completed_at: string | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Rows */
+            rows: number | null;
+            /** Sink */
+            sink: string;
+            /** Status */
+            status: string;
+        };
+        /** StageView */
+        StageView: {
+            /** Id */
+            id: string;
+            /** Observed At */
+            observed_at: string | null;
+            /** State */
+            state: string;
         };
         /** UserResponse */
         UserResponse: {
@@ -801,6 +1214,180 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IdentityResponse"];
+                };
+            };
+        };
+    };
+    batches_api_v1_operations_batches_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchPage"];
+                };
+            };
+        };
+    };
+    batch_api_v1_operations_batches__generation___batch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                generation: string;
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    events_api_v1_operations_events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventPage"];
+                };
+            };
+        };
+    };
+    metrics_api_v1_operations_metrics__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: "pipeline_status" | "spark_backlog" | "analytics_lag" | "model_latency";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetricsView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overview_api_v1_operations_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverviewView"];
+                };
+            };
+        };
+    };
+    run_api_v1_operations_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sources_api_v1_operations_sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunPage"];
                 };
             };
         };

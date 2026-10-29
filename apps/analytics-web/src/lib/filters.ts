@@ -23,9 +23,10 @@ export function readFilters(
   pathname: string,
   preferredZone = "UTC",
 ) {
-  const operation = /^\/(streaming|events|alerts|operations|settings)/.test(
-    pathname,
-  );
+  const operation =
+    /^\/(overview|sources|streaming|events|alerts|operations|settings)/.test(
+      pathname,
+    );
   const basis = params.get("time_basis");
   return {
     range:
@@ -102,4 +103,11 @@ export function resolveWindow(
     from: new Date(+now - days * 86400000).toISOString(),
     to: now.toISOString(),
   };
+}
+
+// Continuation tokens are bound to an endpoint and cannot cross workspaces.
+export function navigationSearch(search: string) {
+  const params = new URLSearchParams(search);
+  params.delete("cursor");
+  return params.toString();
 }

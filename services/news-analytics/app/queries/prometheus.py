@@ -1,0 +1,119 @@
+"""Fixed, bounded Prometheus queries with independent collector freshness evidence."""
+import json
+import math
+from datetime import datetime, timezone, timedelta
+import httpx
+from app.collector.exporter import REASONS
+from app.schemas.operations import MetricsView, MetricPoint
+
+METRICS = ("pipeline_collector_fresh", "pipeline_collector_observed_timestamp_seconds", "pipeline_spark_backlog", "pipeline_analytics_lag", "pipeline_offset_unavailable", "pipeline_state", "pipeline_evidence_timestamp_seconds", "pipeline_probe_latency_ms", "pipeline_model_loaded", "pipeline_storage_bytes")
+CONTROL_NAMES = {"pipeline_collector_fresh", "pipeline_collector_observed_timestamp_seconds"}
+CONTROLS = "pipeline_collector_fresh or pipeline_collector_observed_timestamp_seconds"
+CATALOG = {
+    "pipeline_status": '{__name__=~"'+"|".join(METRICS)+'"}',
+    "spark_backlog": '(pipeline_spark_backlog or pipeline_offset_unavailable{stage="spark"} or '+CONTROLS+')',
+    "analytics_lag": '(pipeline_analytics_lag or pipeline_offset_unavailable{stage="analytics"} or '+CONTROLS+')',
+    "model_latency": '(pipeline_probe_latency_ms{service="model_api"} or '+CONTROLS+')',
+}
+TARGETS = {"spark_backlog": "pipeline_spark_backlog", "analytics_lag": "pipeline_analytics_lag", "model_latency": "pipeline_probe_latency_ms"}
+STAGES = {"spark_backlog": "spark", "analytics_lag": "analytics"}
+LABELS = {"topic", "stage", "reason", "component", "state", "kind", "storage", "service"}
+ROUNDING_S = .002  # Prometheus rounds instant evaluation timestamps to milliseconds.
+
+
+def interpret(series, name, *, now, historical):
+    """Evaluation timestamps cannot certify that the underlying collector is alive."""
+    controls = {(point.timestamp, point.name): point.value for point in series if point.name in CONTROL_NAMES}
+    observed_values = [point.value for point in series if point.name == "pipeline_collector_observed_timestamp_seconds" and point.value is not None]
+    observed = datetime.fromtimestamp(max(observed_values), timezone.utc) if observed_values else None
+
+    def fresh(point):
+        value = controls.get((point.timestamp, "pipeline_collector_observed_timestamp_seconds"))
+        if controls.get((point.timestamp, "pipeline_collector_fresh")) != 1 or value is None:
+            return False
+        at = datetime.fromtimestamp(value, timezone.utc)
+        clock = point.timestamp if historical else now
+        return (-ROUNDING_S <= (clock-at).total_seconds() <= 30
+                and -ROUNDING_S <= (clock-point.timestamp).total_seconds() <= 30)
+
+    output = series if name == "pipeline_status" else [point for point in series
+        if point.name == TARGETS[name] or (point.name == "pipeline_offset_unavailable" and point.labels.get("stage") == STAGES.get(name))]
+    any_fresh = any(fresh(point) for point in series if point.name == "pipeline_collector_fresh")
+    for point in output:
+        if not fresh(point):
+            point.value = None
+    if not any_fresh:
+        return MetricsView(state="stale", observed_at=observed, reason="collector_stale" if observed else "collector_evidence_unavailable", series=output)
+    if not output:
+        return MetricsView(state="empty", observed_at=observed, reason="metrics_absent")
+    reasons = [point for point in output if point.name == "pipeline_offset_unavailable" and point.value == 1]
+    if name != "pipeline_status":
+        for point in output:
+            if point.name == TARGETS[name] and any(reason.timestamp == point.timestamp and (not point.labels.get("topic") or reason.labels.get("topic") == point.labels["topic"]) for reason in reasons):
+                point.value = None
+        values = [point for point in output if point.name == TARGETS[name] and point.value is not None]
+        if not values:
+            return MetricsView(state="unavailable", observed_at=observed, reason=reasons[0].labels.get("reason", "offsets_unavailable") if reasons else "metric_value_unknown", series=output)
+    else:
+        values = [point for point in output if point.value is not None]
+    state = "insufficient-history" if historical and len({point.timestamp for point in values}) < 2 else "ok"
+    return MetricsView(state=state, observed_at=observed, series=output)
+
+
+async def read_metrics(url, name, *, start=None, end=None, step=30, now=None, client=None):
+    now = now or datetime.now(timezone.utc)
+    if name not in CATALOG or not 10 <= step <= 3600:
+        raise ValueError("invalid_metric_query")
+    if (start is None) != (end is None):
+        raise ValueError("metric_window_required")
+    if start and (start.tzinfo is None or end.tzinfo is None
+            or not timedelta(0) < end-start <= timedelta(days=7)
+            or (end-start).total_seconds()/step > 1000
+            or end > now+timedelta(seconds=30)):
+        raise ValueError("metric_window_limit")
+    if not url:
+        return MetricsView(state="unavailable", reason="prometheus_unconfigured")
+
+    async def fetch(http):
+        params = {"query": CATALOG[name]}
+        if start:
+            params.update(start=start.timestamp(), end=end.timestamp(), step=step)
+        else:
+            params["time"] = now.timestamp()
+        async with http.stream("GET", str(url).rstrip("/")+"/api/v1/"+("query_range" if start else "query"), params=params, timeout=3) as response:
+            response.raise_for_status()
+            chunks = []
+            size = 0
+            async for chunk in response.aiter_bytes():
+                size += len(chunk)
+                if size > 2_000_000:
+                    raise ValueError("metric_response_limit")
+                chunks.append(chunk)
+        body = json.loads(b"".join(chunks))
+        if body.get("status") != "success":
+            raise ValueError("metric_query_failed")
+        series = []
+        for result in body["data"]["result"]:
+            metric = result.get("metric", {})
+            metric_name = metric.get("__name__", "")
+            if metric_name not in METRICS:
+                continue
+            labels = {key: str(value)[:128] for key, value in metric.items() if key in LABELS}
+            if "reason" in labels and labels["reason"] not in REASONS:
+                labels["reason"] = "unknown"
+            for timestamp, value in result.get("values", [result["value"]] if "value" in result else []):
+                number = float(value)
+                series.append(MetricPoint(name=metric_name, labels=labels, timestamp=datetime.fromtimestamp(float(timestamp), timezone.utc), value=number if math.isfinite(number) else None))
+                if len(series) > 10000:
+                    raise ValueError("metric_series_limit")
+        if not series:
+            return MetricsView(state="empty", reason="metrics_absent")
+        return interpret(series, name, now=now, historical=start is not None)
+
+    try:
+        if client:
+            return await fetch(client)
+        async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as http:
+            return await fetch(http)
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, OverflowError):
+        return MetricsView(state="disconnected", reason="prometheus_unreachable")

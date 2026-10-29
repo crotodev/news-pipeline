@@ -8,7 +8,12 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useSession } from "../app/providers";
 import { queryKeys } from "../lib/queryKeys";
-import { readFilters, resolveWindow, formatInstant } from "../lib/filters";
+import {
+  readFilters,
+  resolveWindow,
+  formatInstant,
+  navigationSearch,
+} from "../lib/filters";
 import { DataState } from "./DataState";
 export const sections = [
   {
@@ -163,7 +168,10 @@ export function AppShell() {
           {sections.map((section, index) => (
             <NavLink
               key={section.path}
-              to={{ pathname: "/" + section.path, search: location.search }}
+              to={{
+                pathname: "/" + section.path,
+                search: navigationSearch(location.search),
+              }}
               className={({ isActive }) =>
                 isActive ? "nav-link active" : "nav-link"
               }

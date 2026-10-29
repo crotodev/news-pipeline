@@ -4,6 +4,16 @@ import { AppShell, WorkspacePage, sections } from "../components/AppShell";
 import { DataState } from "../components/DataState";
 import { LoginPage } from "../features/auth/LoginPage";
 import { ArticlesPage } from "../features/articles/ArticlesPage";
+import { OverviewPage } from "../features/overview/OverviewPage";
+import { StreamingPage } from "../features/streaming/StreamingPage";
+import { SourcesPage } from "../features/sources/SourcesPage";
+import { EventsPage } from "../features/events/EventsPage";
+const operationsPages = {
+  overview: <OverviewPage />,
+  streaming: <StreamingPage />,
+  sources: <SourcesPage />,
+  events: <EventsPage />,
+};
 function Protected() {
   const { identity, loading, error, reload } = useSession();
   const location = useLocation();
@@ -56,6 +66,8 @@ export function AppRoutes() {
             element={
               section.path === "explore" ? (
                 <ArticlesPage />
+              ) : section.path in operationsPages ? (
+                operationsPages[section.path as keyof typeof operationsPages]
               ) : (
                 <WorkspacePage section={section} />
               )

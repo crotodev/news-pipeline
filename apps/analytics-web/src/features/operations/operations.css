@@ -1,0 +1,355 @@
+/* Operations desk: a restrained paper ledger with copper attention marks. */
+.ops-page {
+  display: grid;
+  gap: 28px;
+}
+.ops-page .page-heading {
+  margin-bottom: 0;
+}
+.ops-asof,
+.ops-intro {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.ops-asof {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 11px;
+}
+.ops-intro {
+  max-width: 850px;
+  margin: 0;
+}
+.ops-section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 18px;
+}
+.ops-section-heading h2 {
+  margin: 3px 0;
+}
+.ops-section-heading > span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.ops-attention {
+  border-top: 3px solid var(--accent);
+  padding-top: 20px;
+}
+.ops-topology {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  margin-top: 22px;
+}
+.ops-stage {
+  padding: 22px 18px;
+  display: grid;
+  gap: 12px;
+  text-decoration: none;
+  position: relative;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.ops-stage:last-child {
+  border-right: 0;
+}
+.ops-stage h3 {
+  text-transform: capitalize;
+  margin: 0;
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+.ops-stage small {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.8;
+}
+.ops-stage > span:last-child {
+  position: absolute;
+  right: 12px;
+  top: 14px;
+  color: var(--accent);
+}
+.ops-stage:hover {
+  background: var(--accent-soft);
+}
+.ops-status {
+  display: inline-block;
+  width: max-content;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  font:
+    11px "IBM Plex Mono",
+    monospace;
+  border-radius: 2px;
+}
+.status-failed,
+.status-degraded,
+.status-error,
+.status-critical,
+.status-interrupted {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.status-idle,
+.status-completed,
+.status-healthy {
+  border-color: var(--muted);
+}
+.status-stale,
+.status-unknown {
+  border-style: dashed;
+  color: var(--muted);
+}
+.ops-stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--line);
+  margin-top: 22px;
+}
+.ops-stat-grid article {
+  padding: 24px;
+}
+.ops-stat-grid article + article {
+  border-left: 1px solid var(--line);
+}
+.ops-stat-grid strong {
+  display: block;
+  font-size: 38px;
+  font-weight: 500;
+  letter-spacing: -1.5px;
+  margin: 16px 0;
+}
+.ops-stat-grid p:last-child {
+  font-size: 12px;
+  color: var(--muted);
+}
+.ops-reason {
+  font:
+    12px "IBM Plex Mono",
+    monospace;
+  color: var(--accent);
+}
+.ops-table-wrap {
+  overflow: auto;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+.ops-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 12px;
+}
+.ops-table th {
+  font:
+    10px "IBM Plex Mono",
+    monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  background: var(--paper);
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.ops-table td {
+  padding: 16px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+  max-width: 280px;
+  overflow-wrap: anywhere;
+}
+.ops-table tr:last-child td {
+  border-bottom: 0;
+}
+.ops-table small {
+  display: block;
+  color: var(--muted);
+  margin-top: 6px;
+  font-size: 10px;
+}
+.ops-table td button {
+  font-weight: 500;
+}
+.ops-links {
+  display: flex;
+  gap: 9px;
+  flex-direction: column;
+  font-size: 11px;
+}
+.ops-links a {
+  color: var(--accent);
+}
+.ops-mono {
+  font-family: "IBM Plex Mono", monospace;
+}
+.ops-pagination {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+}
+.ops-pagination span {
+  margin-right: auto;
+  font:
+    10px "IBM Plex Mono",
+    monospace;
+  color: var(--muted);
+}
+.ops-filters {
+  display: flex;
+  gap: 14px;
+  align-items: end;
+  background: var(--panel);
+  padding: 18px;
+  border: 1px solid var(--line);
+}
+.ops-filters label {
+  display: grid;
+  gap: 7px;
+  font-size: 12px;
+}
+.ops-filters label:first-child {
+  flex: 1;
+}
+.ops-drawer {
+  margin: 0 0 0 auto;
+  position: fixed;
+  inset: 0 0 0 auto;
+  max-height: 100dvh;
+  height: 100dvh;
+  width: min(920px, 95vw);
+  max-width: 95vw;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 32px;
+  overflow: auto;
+}
+.ops-drawer::backdrop {
+  background: #15261e88;
+}
+.ops-drawer-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 18px;
+  margin-bottom: 22px;
+  gap: 20px;
+}
+.ops-drawer-heading h2 {
+  margin: 6px 0;
+}
+.ops-drawer h3 {
+  margin-top: 30px;
+}
+.ops-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 24px;
+}
+.ops-facts > div {
+  border-bottom: 1px solid var(--line);
+  padding: 13px 0;
+}
+.ops-facts dt {
+  font:
+    10px "IBM Plex Mono",
+    monospace;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.ops-facts dd {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+.ops-drawer .ops-table {
+  margin-top: 16px;
+}
+.ops-page .data-state {
+  margin-block: 16px;
+}
+@media (max-width: 1050px) {
+  .ops-topology {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ops-stage {
+    border-bottom: 1px solid var(--line);
+  }
+}
+@media (max-width: 650px) {
+  .ops-topology {
+    grid-template-columns: 1fr;
+  }
+  .ops-stage {
+    border-right: 0;
+  }
+  .ops-stat-grid {
+    grid-template-columns: 1fr;
+  }
+  .ops-stat-grid article + article {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .ops-filters {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .ops-drawer {
+    padding: 18px;
+  }
+  .ops-facts {
+    grid-template-columns: 1fr;
+  }
+  .ops-page .page-heading {
+    align-items: flex-start;
+    gap: 16px;
+    flex-direction: column;
+  }
+  .ops-pagination {
+    flex-wrap: wrap;
+  }
+}
+
+.ops-correlation {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  font:
+    12px "IBM Plex Mono",
+    monospace;
+  color: var(--muted);
+}
+
+/* Grid children must shrink below the tables' intrinsic width on small screens. */
+.ops-page,
+.ops-page > * {
+  min-width: 0;
+}
+.ops-table-wrap {
+  min-width: 0;
+  max-width: 100%;
+}
+.ops-table {
+  min-width: 640px;
+}
+.ops-asof {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 650px) {
+  .ops-section-heading {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .ops-section-heading > a {
+    font-size: 12px;
+  }
+}
