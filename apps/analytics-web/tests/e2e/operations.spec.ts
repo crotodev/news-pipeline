@@ -30,9 +30,7 @@ test("authenticated operations survive a real model-service stop", async ({
   page.on("request", (request) => {
     if (/9000|9108|9090/.test(request.url())) direct.push(request.url());
   });
-  expect((await page.request.get("/api/v1/operations/overview")).status()).toBe(
-    401,
-  );
+  expect((await page.request.get("/api/v1/overview")).status()).toBe(401);
   await page.goto("/overview");
   await page.getByLabel("Email").fill("browser@example.test");
   await page
@@ -42,11 +40,9 @@ test("authenticated operations survive a real model-service stop", async ({
   await expect(
     page.getByRole("heading", { name: "Overview", exact: true }),
   ).toBeVisible();
-  const model = page
-    .locator(".ops-stage")
-    .filter({
-      has: page.getByRole("heading", { name: "model api", exact: true }),
-    });
+  const model = page.locator(".ops-stage").filter({
+    has: page.getByRole("heading", { name: "model api", exact: true }),
+  });
   await expect(model.locator(".ops-status")).toHaveText("healthy", {
     timeout: 40000,
   });
@@ -84,9 +80,7 @@ test("authenticated operations survive a real model-service stop", async ({
   await expect(
     page.getByText("actual-model-stop", { exact: true }),
   ).toBeVisible();
-  const payload = await (
-    await page.request.get("/api/v1/operations/overview")
-  ).text();
+  const payload = await (await page.request.get("/api/v1/overview")).text();
   expect(payload).not.toContain("private exception");
   expect(payload).not.toContain("private body");
   await page.screenshot({

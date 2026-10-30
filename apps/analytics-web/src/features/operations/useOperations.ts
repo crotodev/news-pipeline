@@ -70,8 +70,9 @@ export function useOperations<K extends keyof OperationsPages>(kind: K) {
   const filters = decoded.filters || {};
   const completedWindow = useRef<OperationsQuery>(filters);
   // Poll relative windows at the current instant; continuation freezes the last successful bounds.
-  const key = queryKeys.operations(kind, filters),
-    keyText = JSON.stringify(key);
+  const key = queryKeys.operations(kind, filters);
+  const activeKey = useRef(key);
+  activeKey.current = key;
   useEffect(() => {
     const change = () => setVisible(document.visibilityState !== "hidden");
     document.addEventListener("visibilitychange", change);
@@ -83,23 +84,24 @@ export function useOperations<K extends keyof OperationsPages>(kind: K) {
   }, []);
   useEffect(() => {
     if (paused || !visible)
-      void client.cancelQueries({ queryKey: key, exact: true });
-  }, [paused, visible, keyText, client]);
+      void client.cancelQueries({ queryKey: activeKey.current, exact: true });
+  }, [paused, visible, client]);
+  async function load(spec: OperationsQuery, signal: AbortSignal) {
+    const global = readFilters(params, "/events");
+    const liveFilters =
+      !params.has("from") && !params.has("to") && !spec.cursor
+        ? {
+            ...spec,
+            ...resolveWindow(global.range, global.from, global.to),
+          }
+        : spec;
+    const result = await api.operations(kind, liveFilters, signal);
+    completedWindow.current = liveFilters;
+    return result;
+  }
   const query = useQuery({
     queryKey: key,
-    queryFn: async ({ signal }) => {
-      const global = readFilters(params, "/events");
-      const liveFilters =
-        !params.has("from") && !params.has("to") && !filters.cursor
-          ? {
-              ...filters,
-              ...resolveWindow(global.range, global.from, global.to),
-            }
-          : filters;
-      const result = await api.operations(kind, liveFilters, signal);
-      completedWindow.current = liveFilters;
-      return result;
-    },
+    queryFn: ({ signal }) => load(filters, signal),
     enabled: !!identity && !!decoded.filters && visible && !paused,
     refetchInterval: visible && !paused ? 12000 : false,
     refetchIntervalInBackground: false,
@@ -122,9 +124,23 @@ export function useOperations<K extends keyof OperationsPages>(kind: K) {
       ),
     );
   }
+  function refresh() {
+    const first = { ...filters };
+    delete first.cursor;
+    update({ cursor: null });
+    // Explicit one-off refresh also works while live polling is paused.
+    void client
+      .fetchQuery({
+        queryKey: queryKeys.operations(kind, first),
+        queryFn: ({ signal }) => load(first, signal),
+        staleTime: 0,
+      })
+      .catch(() => undefined);
+  }
   const zone = readFilters(params, "/events", identity?.timezone).timezone;
   return {
     query,
+    refresh,
     filters,
     params,
     update,

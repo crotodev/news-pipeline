@@ -10,12 +10,14 @@ import {
   Status,
 } from "../operations/OperationsShared";
 export function BatchDrawer({
+  id,
   generation,
   batch,
   zone,
   search,
   onClose,
 }: {
+  id: string;
   generation: string;
   batch: number;
   zone: string;
@@ -24,8 +26,8 @@ export function BatchDrawer({
 }) {
   const { api } = useSession(),
     query = useQuery({
-      queryKey: queryKeys.batch(generation, batch),
-      queryFn: ({ signal }) => api.batch(generation, batch, signal),
+      queryKey: queryKeys.batch(id),
+      queryFn: ({ signal }) => api.batch(id, signal),
       staleTime: 0,
     }),
     item = query.data?.item;

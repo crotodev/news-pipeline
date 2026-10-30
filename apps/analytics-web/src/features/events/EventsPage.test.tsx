@@ -23,7 +23,7 @@ it("clears correlation before searching the full event ledger", async () => {
   );
   expect(
     fetcher.mock.calls
-      .filter(([url]) => String(url).includes("/operations/events"))
+      .filter(([url]) => String(url).includes("/events"))
       .at(-1)?.[0],
   ).not.toContain("run_id=");
 });

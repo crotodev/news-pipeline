@@ -134,3 +134,24 @@ describe("cancellation during error-body consumption", () => {
     expect(api.onExpired).not.toHaveBeenCalled();
   });
 });
+
+it("uses the canonical operational read routes and opaque batch IDs", async () => {
+  const fetcher = vi.fn(
+      async (_input: RequestInfo | URL) => new Response("{}"),
+    ),
+    api = new ApiClient(fetcher);
+  await api.operations("overview");
+  await api.operations("batches");
+  await api.operations("sources");
+  await api.operations("events");
+  await api.batch("batch_v1_WyJnZW4xIiw3XQ");
+  await api.run("run1");
+  expect(fetcher.mock.calls.map((call) => String(call[0]))).toEqual([
+    "/api/v1/overview?",
+    "/api/v1/streaming?",
+    "/api/v1/sources?",
+    "/api/v1/events?",
+    "/api/v1/batches/batch_v1_WyJnZW4xIiw3XQ",
+    "/api/v1/runs/run1",
+  ]);
+});

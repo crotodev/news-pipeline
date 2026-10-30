@@ -3,8 +3,7 @@ export const queryKeys = {
   identity: ["identity"] as const,
   operations: (kind: string, filters: OperationsQuery) =>
     ["operations", kind, filters] as const,
-  batch: (generation: string, batch: number) =>
-    ["operations-batch", generation, batch] as const,
+  batch: (id: string) => ["operations-batch", id] as const,
   run: (id: string) => ["operations-run", id] as const,
   capabilities: ["capabilities"] as const,
   articles: (filters: ArticleQuery) => ["articles", filters] as const,

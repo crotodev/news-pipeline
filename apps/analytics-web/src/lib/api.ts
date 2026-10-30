@@ -171,20 +171,29 @@ export class ApiClient {
     signal?: AbortSignal,
   ) {
     return this.request<OperationsPages[K]>(
-      "/operations/" + kind + "?" + articleParams(filters),
+      "/" +
+        (
+          {
+            overview: "overview",
+            batches: "streaming",
+            sources: "sources",
+            events: "events",
+          } as const
+        )[kind] +
+        "?" +
+        articleParams(filters),
       { signal },
     );
   }
-  batch(generation: string, batch: number, signal?: AbortSignal) {
-    return this.request<BatchDetail>(
-      "/operations/batches/" + encodeURIComponent(generation) + "/" + batch,
-      { signal },
-    );
+  batch(id: string, signal?: AbortSignal) {
+    return this.request<BatchDetail>("/batches/" + encodeURIComponent(id), {
+      signal,
+    });
   }
+
   run(id: string, signal?: AbortSignal) {
-    return this.request<RunDetail>(
-      "/operations/runs/" + encodeURIComponent(id),
-      { signal },
-    );
+    return this.request<RunDetail>("/runs/" + encodeURIComponent(id), {
+      signal,
+    });
   }
 }

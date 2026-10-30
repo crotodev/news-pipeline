@@ -7,6 +7,7 @@ import {
   Pages,
   QueryState,
   Status,
+  RefreshNotice,
 } from "../operations/OperationsShared";
 import { RunDrawer } from "./RunDrawer";
 export function SourcesPage() {
@@ -32,6 +33,10 @@ export function SourcesPage() {
         {data && (
           <>
             <h2>Source runs</h2>
+            <RefreshNotice
+              required={data.refresh_required}
+              onRefresh={ops.refresh}
+            />
             {data.items.length ? (
               <div className="ops-table-wrap">
                 <table className="ops-table" aria-label="Source runs">
@@ -90,7 +95,7 @@ export function SourcesPage() {
               <DataState state="empty" observedAt={data.observed_at} />
             )}
             <Pages
-              cursor={data.next_cursor}
+              cursor={data.refresh_required ? null : data.next_cursor}
               hasCursor={!!ops.filters.cursor}
               onNext={ops.next}
               onFirst={() => ops.update({ cursor: null })}

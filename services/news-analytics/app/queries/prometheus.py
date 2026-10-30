@@ -4,7 +4,7 @@ import math
 from datetime import datetime, timezone, timedelta
 import httpx
 from app.collector.exporter import REASONS
-from app.schemas.operations import MetricsView, MetricPoint
+from app.schemas.operations import MetricObservation, MetricPoint
 
 METRICS = ("pipeline_collector_fresh", "pipeline_collector_observed_timestamp_seconds", "pipeline_spark_backlog", "pipeline_analytics_lag", "pipeline_offset_unavailable", "pipeline_state", "pipeline_evidence_timestamp_seconds", "pipeline_probe_latency_ms", "pipeline_model_loaded", "pipeline_storage_bytes")
 CONTROL_NAMES = {"pipeline_collector_fresh", "pipeline_collector_observed_timestamp_seconds"}
@@ -43,9 +43,9 @@ def interpret(series, name, *, now, historical):
         if not fresh(point):
             point.value = None
     if not any_fresh:
-        return MetricsView(state="stale", observed_at=observed, reason="collector_stale" if observed else "collector_evidence_unavailable", series=output)
+        return MetricObservation(state="stale", observed_at=observed, reason="collector_stale" if observed else "collector_evidence_unavailable", series=output)
     if not output:
-        return MetricsView(state="empty", observed_at=observed, reason="metrics_absent")
+        return MetricObservation(state="empty", observed_at=observed, reason="metrics_absent")
     reasons = [point for point in output if point.name == "pipeline_offset_unavailable" and point.value == 1]
     if name != "pipeline_status":
         for point in output:
@@ -53,11 +53,11 @@ def interpret(series, name, *, now, historical):
                 point.value = None
         values = [point for point in output if point.name == TARGETS[name] and point.value is not None]
         if not values:
-            return MetricsView(state="unavailable", observed_at=observed, reason=reasons[0].labels.get("reason", "offsets_unavailable") if reasons else "metric_value_unknown", series=output)
+            return MetricObservation(state="unavailable", observed_at=observed, reason=reasons[0].labels.get("reason", "offsets_unavailable") if reasons else "metric_value_unknown", series=output)
     else:
         values = [point for point in output if point.value is not None]
     state = "insufficient-history" if historical and len({point.timestamp for point in values}) < 2 else "ok"
-    return MetricsView(state=state, observed_at=observed, series=output)
+    return MetricObservation(state=state, observed_at=observed, series=output)
 
 
 async def read_metrics(url, name, *, start=None, end=None, step=30, now=None, client=None):
@@ -72,7 +72,7 @@ async def read_metrics(url, name, *, start=None, end=None, step=30, now=None, cl
             or end > now+timedelta(seconds=30)):
         raise ValueError("metric_window_limit")
     if not url:
-        return MetricsView(state="unavailable", reason="prometheus_unconfigured")
+        return MetricObservation(state="unavailable", reason="prometheus_unconfigured")
 
     async def fetch(http):
         params = {"query": CATALOG[name]}
@@ -107,7 +107,7 @@ async def read_metrics(url, name, *, start=None, end=None, step=30, now=None, cl
                 if len(series) > 10000:
                     raise ValueError("metric_series_limit")
         if not series:
-            return MetricsView(state="empty", reason="metrics_absent")
+            return MetricObservation(state="empty", reason="metrics_absent")
         return interpret(series, name, now=now, historical=start is not None)
 
     try:
@@ -116,4 +116,4 @@ async def read_metrics(url, name, *, start=None, end=None, step=30, now=None, cl
         async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as http:
             return await fetch(http)
     except (httpx.HTTPError, ValueError, KeyError, TypeError, OverflowError):
-        return MetricsView(state="disconnected", reason="prometheus_unreachable")
+        return MetricObservation(state="disconnected", reason="prometheus_unreachable")

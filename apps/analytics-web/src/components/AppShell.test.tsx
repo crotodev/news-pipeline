@@ -24,7 +24,9 @@ function mount(auth = true, url = "/overview") {
               ? auth
                 ? identity
                 : { detail: "Sign in required" }
-              : path.includes("/operations/")
+              : /\/api\/v1\/(overview|streaming|sources|events)(?:[/?]|$)/.test(
+                    path,
+                  )
                 ? {
                     request_id: "fixture-r",
                     as_of: new Date().toISOString(),

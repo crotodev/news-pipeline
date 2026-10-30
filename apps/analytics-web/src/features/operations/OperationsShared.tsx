@@ -299,3 +299,24 @@ export function OperationsDrawer({
     </dialog>
   );
 }
+
+export function RefreshNotice({
+  required,
+  onRefresh,
+}: {
+  required: boolean;
+  onRefresh: () => void;
+}) {
+  return required ? (
+    <div className="dataset-change" role="status">
+      <div>
+        <strong>Observations changed while paging</strong>
+        <p>
+          These live pages are not a frozen snapshot. Database changes,
+          including unrelated writes, can require a restart.
+        </p>
+      </div>
+      <button onClick={onRefresh}>Refresh results</button>
+    </div>
+  ) : null;
+}

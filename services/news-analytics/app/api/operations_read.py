@@ -16,7 +16,7 @@ from app.queries import operations as queries
 from app.queries.prometheus import read_metrics
 from app.queries.cursors import InvalidCursor
 
-router=APIRouter(prefix="/api/v1/operations",dependencies=[Depends(require_permission("read"))])
+router=APIRouter(prefix="/api/v1",dependencies=[Depends(require_permission("read"))])
 
 async def filters(request: Request):
     if len(request.url.query)>16384: raise Problem(422,"query_limit","Query specification is too large")
@@ -32,19 +32,27 @@ async def filters(request: Request):
 
 def envelope(request, *, items=()):
     observed=[v.get("observed_at") or v.get("last_activity_at") for v in items]
-    return dict(request_id=request.state.request_id,as_of=datetime.now(timezone.utc),observed_at=max((v for v in observed if v),default=None))
+    return dict(request_id=request.state.request_id,as_of=datetime.now(timezone.utc),observed_at=max((v for v in observed if v),default=None),coverage={"status":"unknown","scope":"operational_events","detail":"Stored projections do not certify producer delivery or upstream completeness."},warnings=["operational_coverage_unknown"])
+
+def metric_envelope(request, observation):
+    return MetricsView(**observation.model_dump(),request_id=request.state.request_id,as_of=datetime.now(timezone.utc),coverage={"status":"partial" if observation.state=="ok" else "unknown","scope":"collector_metrics","detail":"Allowlisted collector samples do not certify upstream event completeness or historical availability."},warnings=["metric_coverage_partial" if observation.state=="ok" else "metrics_"+observation.state])
 
 async def listing(kind,request,session,spec):
     await queries.bounded(session,request.app.state.settings)
-    try: items,next_cursor=await getattr(queries,kind)(session,spec,codec(request))
+    try: result=await getattr(queries,kind)(session,spec,codec(request))
     except InvalidCursor: raise Problem(422,"invalid_cursor","Cursor is invalid, expired or belongs to a different query") from None
-    return {**envelope(request,items=items),"items":items,"next_cursor":next_cursor}
+    items,next_cursor=result[:2]
+    body={**envelope(request,items=items),"items":items,"next_cursor":next_cursor}
+    if kind!="events":
+        body.update(refresh_required=result[2],watermark=result[3])
+        if result[2]: body["warnings"].append("dataset_changed")
+    return body
 
 @router.get("/events",response_model=EventPage)
 async def events(request: Request,spec: OperationsFilters=Depends(filters),session: AsyncSession=Depends(get_session)):
     return await listing("events",request,session,spec)
 
-@router.get("/batches",response_model=BatchPage)
+@router.get("/streaming",response_model=BatchPage)
 async def batches(request: Request,spec: OperationsFilters=Depends(filters),session: AsyncSession=Depends(get_session)):
     return await listing("batches",request,session,spec)
 
@@ -52,20 +60,21 @@ async def batches(request: Request,spec: OperationsFilters=Depends(filters),sess
 async def sources(request: Request,spec: OperationsFilters=Depends(filters),session: AsyncSession=Depends(get_session)):
     return await listing("runs",request,session,spec)
 
-@router.get("/batches/{generation}/{batch_id}",response_model=BatchDetail)
-async def batch(generation: str,batch_id: int,request: Request,session: AsyncSession=Depends(get_session)):
-    if len(generation)>128 or batch_id<0: raise Problem(422,"validation","Invalid batch identity")
+@router.get("/batches/{id}",response_model=BatchDetail)
+async def batch(id: str,request: Request,session: AsyncSession=Depends(get_session)):
+    try: generation,batch_id=queries.decode_batch_id(id)
+    except ValueError: raise Problem(422,"validation","Invalid versioned batch identity") from None
     await queries.bounded(session,request.app.state.settings)
     row=(await session.execute(select(t.stream_batches).where(t.stream_batches.c.checkpoint_generation==generation,t.stream_batches.c.batch_id==batch_id))).mappings().one_or_none()
     if row is None: raise Problem(404,"batch_missing","Batch was not found")
     item=await queries.batch_view(session,row)
     return {**envelope(request,items=[item]),"item":item}
 
-@router.get("/runs/{run_id}",response_model=RunDetail)
-async def run(run_id: str,request: Request,session: AsyncSession=Depends(get_session)):
-    if len(run_id)>128: raise Problem(422,"validation","Invalid run identity")
+@router.get("/runs/{id}",response_model=RunDetail)
+async def run(id: str,request: Request,session: AsyncSession=Depends(get_session)):
+    if len(id)>256: raise Problem(422,"validation","Invalid run identity")
     await queries.bounded(session,request.app.state.settings)
-    row=(await session.execute(select(t.crawl_runs).where(t.crawl_runs.c.run_id==run_id))).mappings().one_or_none()
+    row=(await session.execute(select(t.crawl_runs).where(t.crawl_runs.c.run_id==id))).mappings().one_or_none()
     if row is None: raise Problem(404,"run_missing","Run was not found")
     item=await queries.run_view(session,row,detail=True)
     return {**envelope(request,items=[item]),"item":item}
@@ -76,12 +85,12 @@ class MetricQuery(BaseModel):
     end: datetime | None=None
     step: int=Field(default=30,ge=10,le=3600)
 
-@router.get("/metrics/{name}",response_model=MetricsView)
+@router.get("/operations/metrics/{name}",response_model=MetricsView)
 async def metrics(name: Literal["pipeline_status","spark_backlog","analytics_lag","model_latency"],request: Request):
     try:
         spec=MetricQuery.model_validate(dict(request.query_params))
         if any(len(request.query_params.getlist(k))!=1 for k in request.query_params): raise ValueError()
-        return await read_metrics(request.app.state.settings.prometheus_url,name,**spec.model_dump())
+        return metric_envelope(request,await read_metrics(request.app.state.settings.prometheus_url,name,**spec.model_dump()))
     except (ValidationError,ValueError): raise Problem(422,"metric_bounds","Invalid named metric query or time bounds") from None
 
 @router.get("/overview",response_model=OverviewView)
@@ -89,7 +98,7 @@ async def overview(request: Request,spec: OperationsFilters=Depends(filters),ses
     await queries.bounded(session,request.app.state.settings)
     try: failures,_=await queries.events(session,spec.model_copy(update={"limit":20,"cursor":None}),codec(request),failures=True)
     except InvalidCursor: raise Problem(422,"invalid_cursor","Invalid overview window") from None
-    metrics=await read_metrics(request.app.state.settings.prometheus_url,"pipeline_status")
+    metrics=metric_envelope(request,await read_metrics(request.app.state.settings.prometheus_url,"pipeline_status"))
     stages=[]
     components={"sources":"source:","kafka":"kafka","spark":"streamer","model_api":"model_api","analytics":"database"}
     for stage,component in components.items():

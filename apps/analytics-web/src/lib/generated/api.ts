@@ -101,6 +101,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Batch */
+        get: operations["batch_api_v1_batches__id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/capabilities": {
         parameters: {
             query?: never;
@@ -110,6 +127,23 @@ export interface paths {
         };
         /** Capabilities */
         get: operations["capabilities_api_v1_capabilities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Events */
+        get: operations["events_api_v1_events_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -135,57 +169,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/operations/batches": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Batches */
-        get: operations["batches_api_v1_operations_batches_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/operations/batches/{generation}/{batch_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Batch */
-        get: operations["batch_api_v1_operations_batches__generation___batch_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/operations/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Events */
-        get: operations["events_api_v1_operations_events_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/operations/metrics/{name}": {
         parameters: {
             query?: never;
@@ -203,7 +186,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/operations/overview": {
+    "/api/v1/overview": {
         parameters: {
             query?: never;
             header?: never;
@@ -211,7 +194,7 @@ export interface paths {
             cookie?: never;
         };
         /** Overview */
-        get: operations["overview_api_v1_operations_overview_get"];
+        get: operations["overview_api_v1_overview_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -220,7 +203,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/operations/runs/{run_id}": {
+    "/api/v1/runs/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -228,7 +211,7 @@ export interface paths {
             cookie?: never;
         };
         /** Run */
-        get: operations["run_api_v1_operations_runs__run_id__get"];
+        get: operations["run_api_v1_runs__id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -237,7 +220,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/operations/sources": {
+    "/api/v1/sources": {
         parameters: {
             query?: never;
             header?: never;
@@ -245,7 +228,24 @@ export interface paths {
             cookie?: never;
         };
         /** Sources */
-        get: operations["sources_api_v1_operations_sources_get"];
+        get: operations["sources_api_v1_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/streaming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Batches */
+        get: operations["batches_api_v1_streaming_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -605,11 +605,14 @@ export interface components {
              * Format: date-time
              */
             as_of: string;
+            coverage: components["schemas"]["OperationalCoverage"];
             item: components["schemas"]["BatchView"];
             /** Observed At */
             observed_at: string | null;
             /** Request Id */
             request_id: string;
+            /** Warnings */
+            warnings: string[];
         };
         /** BatchPage */
         BatchPage: {
@@ -618,14 +621,21 @@ export interface components {
              * Format: date-time
              */
             as_of: string;
+            coverage: components["schemas"]["OperationalCoverage"];
             /** Items */
             items: components["schemas"]["BatchView"][];
             /** Next Cursor */
             next_cursor?: string | null;
             /** Observed At */
             observed_at: string | null;
+            /** Refresh Required */
+            refresh_required: boolean;
             /** Request Id */
             request_id: string;
+            /** Warnings */
+            warnings: string[];
+            /** Watermark */
+            watermark: string;
         };
         /** BatchView */
         BatchView: {
@@ -637,6 +647,8 @@ export interface components {
             counters: {
                 [key: string]: number;
             };
+            /** Id */
+            id: string;
             /** Observed At */
             observed_at: string | null;
             /** Sinks */
@@ -684,6 +696,7 @@ export interface components {
              * Format: date-time
              */
             as_of: string;
+            coverage: components["schemas"]["OperationalCoverage"];
             /** Items */
             items: components["schemas"]["EventView"][];
             /** Next Cursor */
@@ -692,6 +705,8 @@ export interface components {
             observed_at: string | null;
             /** Request Id */
             request_id: string;
+            /** Warnings */
+            warnings: string[];
         };
         /** EventView */
         EventView: {
@@ -771,10 +786,18 @@ export interface components {
         };
         /** MetricsView */
         MetricsView: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            coverage: components["schemas"]["OperationalCoverage"];
             /** Observed At */
-            observed_at?: string | null;
+            observed_at: string | null;
             /** Reason */
             reason?: string | null;
+            /** Request Id */
+            request_id: string;
             /** Series */
             series?: components["schemas"]["MetricPoint"][];
             /**
@@ -782,6 +805,23 @@ export interface components {
              * @enum {string}
              */
             state: "ok" | "stale" | "empty" | "unavailable" | "disconnected" | "insufficient-history";
+            /** Warnings */
+            warnings: string[];
+        };
+        /** OperationalCoverage */
+        OperationalCoverage: {
+            /** Detail */
+            detail: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "operational_events" | "collector_metrics";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "unknown" | "partial";
         };
         /** OperationsFilters */
         OperationsFilters: {
@@ -849,6 +889,7 @@ export interface components {
             as_of: string;
             /** Backlog */
             backlog?: number | null;
+            coverage: components["schemas"]["OperationalCoverage"];
             /** Failures */
             failures: components["schemas"]["EventView"][];
             /**
@@ -864,6 +905,8 @@ export interface components {
             request_id: string;
             /** Stages */
             stages: components["schemas"]["StageView"][];
+            /** Warnings */
+            warnings: string[];
         };
         /** ProblemBody */
         ProblemBody: {
@@ -897,11 +940,14 @@ export interface components {
              * Format: date-time
              */
             as_of: string;
+            coverage: components["schemas"]["OperationalCoverage"];
             item: components["schemas"]["RunView"];
             /** Observed At */
             observed_at: string | null;
             /** Request Id */
             request_id: string;
+            /** Warnings */
+            warnings: string[];
         };
         /** RunPage */
         RunPage: {
@@ -910,14 +956,21 @@ export interface components {
              * Format: date-time
              */
             as_of: string;
+            coverage: components["schemas"]["OperationalCoverage"];
             /** Items */
             items: components["schemas"]["RunView"][];
             /** Next Cursor */
             next_cursor?: string | null;
             /** Observed At */
             observed_at: string | null;
+            /** Refresh Required */
+            refresh_required: boolean;
             /** Request Id */
             request_id: string;
+            /** Warnings */
+            warnings: string[];
+            /** Watermark */
+            watermark: string;
         };
         /** RunView */
         RunView: {
@@ -1178,73 +1231,12 @@ export interface operations {
             };
         };
     };
-    capabilities_api_v1_capabilities_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
-    me_api_v1_me_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IdentityResponse"];
-                };
-            };
-        };
-    };
-    batches_api_v1_operations_batches_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BatchPage"];
-                };
-            };
-        };
-    };
-    batch_api_v1_operations_batches__generation___batch_id__get: {
+    batch_api_v1_batches__id__get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                generation: string;
-                batch_id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -1270,7 +1262,27 @@ export interface operations {
             };
         };
     };
-    events_api_v1_operations_events_get: {
+    capabilities_api_v1_capabilities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    events_api_v1_events_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -1286,6 +1298,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventPage"];
+                };
+            };
+        };
+    };
+    me_api_v1_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityResponse"];
                 };
             };
         };
@@ -1321,7 +1353,7 @@ export interface operations {
             };
         };
     };
-    overview_api_v1_operations_overview_get: {
+    overview_api_v1_overview_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -1341,12 +1373,12 @@ export interface operations {
             };
         };
     };
-    run_api_v1_operations_runs__run_id__get: {
+    run_api_v1_runs__id__get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                run_id: string;
+                id: string;
             };
             cookie?: never;
         };
@@ -1372,7 +1404,7 @@ export interface operations {
             };
         };
     };
-    sources_api_v1_operations_sources_get: {
+    sources_api_v1_sources_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -1388,6 +1420,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunPage"];
+                };
+            };
+        };
+    };
+    batches_api_v1_streaming_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchPage"];
                 };
             };
         };

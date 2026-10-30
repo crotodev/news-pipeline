@@ -16,6 +16,7 @@ export const event = {
   message_preview: "Batch failed",
 };
 export const batch = {
+  id: "batch_v1_WyJnZW4xIiw3XQ",
   checkpoint_generation: "gen1",
   batch_id: 7,
   status: "failed",
@@ -75,6 +76,14 @@ export function mountOperations(
         observed_at: new Date().toISOString(),
         request_id: "test",
         next_cursor: "next",
+        refresh_required: false,
+        watermark: "fixture-version",
+        coverage: {
+          status: "unknown",
+          scope: "operational_events",
+          detail: "Fixture coverage is unknown",
+        },
+        warnings: ["operational_coverage_unknown"],
       };
       const metrics = {
         state: "stale",
@@ -106,9 +115,9 @@ export function mountOperations(
               backlog: null,
               analytics_lag: null,
             }
-          : url.includes("/batches/gen1/7")
+          : url.includes("/batches/")
             ? { ...envelope, item: batch }
-            : url.includes("/batches")
+            : url.includes("/streaming")
               ? { ...envelope, items: [batch] }
               : url.includes("/runs/")
                 ? { ...envelope, item: run }

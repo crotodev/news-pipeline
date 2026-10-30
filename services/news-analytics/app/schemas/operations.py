@@ -46,6 +46,7 @@ class SinkView(BaseModel):
     error_code: str | None
 
 class BatchView(BaseModel):
+    id: str
     checkpoint_generation: str
     batch_id: int
     status: str
@@ -76,15 +77,26 @@ class MetricPoint(BaseModel):
     timestamp: datetime
     value: float | None
 
-class MetricsView(BaseModel):
+class OperationalCoverage(BaseModel):
+    status: Literal["unknown", "partial"]
+    scope: Literal["operational_events", "collector_metrics"]
+    detail: str
+
+class Envelope(BaseModel):
+    request_id: str
+    as_of: datetime
+    observed_at: datetime | None
+    coverage: OperationalCoverage
+    warnings: list[str]
+
+class MetricObservation(BaseModel):
+    """Internal collector read result; the HTTP boundary adds request metadata."""
     state: Literal["ok","stale","empty","unavailable","disconnected","insufficient-history"]
     observed_at: datetime | None = None
     reason: str | None = None
     series: list[MetricPoint] = Field(default_factory=list)
 
-class Envelope(BaseModel):
-    request_id: str
-    as_of: datetime
+class MetricsView(MetricObservation, Envelope):
     observed_at: datetime | None
 
 class EventPage(Envelope):
@@ -92,10 +104,14 @@ class EventPage(Envelope):
     next_cursor: str | None = None
 
 class BatchPage(Envelope):
+    refresh_required: bool
+    watermark: str
     items: list[BatchView]
     next_cursor: str | None = None
 
 class RunPage(Envelope):
+    refresh_required: bool
+    watermark: str
     items: list[RunView]
     next_cursor: str | None = None
 

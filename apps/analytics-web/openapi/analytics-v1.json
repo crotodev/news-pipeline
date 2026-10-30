@@ -1108,6 +1108,9 @@
             "title": "As Of",
             "type": "string"
           },
+          "coverage": {
+            "$ref": "#/components/schemas/OperationalCoverage"
+          },
           "item": {
             "$ref": "#/components/schemas/BatchView"
           },
@@ -1126,12 +1129,21 @@
           "request_id": {
             "title": "Request Id",
             "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
           "request_id",
           "as_of",
           "observed_at",
+          "coverage",
+          "warnings",
           "item"
         ],
         "title": "BatchDetail",
@@ -1143,6 +1155,9 @@
             "format": "date-time",
             "title": "As Of",
             "type": "string"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/OperationalCoverage"
           },
           "items": {
             "items": {
@@ -1174,8 +1189,23 @@
             ],
             "title": "Observed At"
           },
+          "refresh_required": {
+            "title": "Refresh Required",
+            "type": "boolean"
+          },
           "request_id": {
             "title": "Request Id",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "watermark": {
+            "title": "Watermark",
             "type": "string"
           }
         },
@@ -1183,6 +1213,10 @@
           "request_id",
           "as_of",
           "observed_at",
+          "coverage",
+          "warnings",
+          "refresh_required",
+          "watermark",
           "items"
         ],
         "title": "BatchPage",
@@ -1211,6 +1245,10 @@
             },
             "title": "Counters",
             "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
           },
           "observed_at": {
             "anyOf": [
@@ -1259,6 +1297,7 @@
           }
         },
         "required": [
+          "id",
           "checkpoint_generation",
           "batch_id",
           "status",
@@ -1333,6 +1372,9 @@
             "title": "As Of",
             "type": "string"
           },
+          "coverage": {
+            "$ref": "#/components/schemas/OperationalCoverage"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/EventView"
@@ -1366,12 +1408,21 @@
           "request_id": {
             "title": "Request Id",
             "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
           "request_id",
           "as_of",
           "observed_at",
+          "coverage",
+          "warnings",
           "items"
         ],
         "title": "EventPage",
@@ -1598,6 +1649,14 @@
       },
       "MetricsView": {
         "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/OperationalCoverage"
+          },
           "observed_at": {
             "anyOf": [
               {
@@ -1621,6 +1680,10 @@
             ],
             "title": "Reason"
           },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
           "series": {
             "items": {
               "$ref": "#/components/schemas/MetricPoint"
@@ -1639,12 +1702,55 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
+          "request_id",
+          "as_of",
+          "observed_at",
+          "coverage",
+          "warnings",
           "state"
         ],
         "title": "MetricsView",
+        "type": "object"
+      },
+      "OperationalCoverage": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "operational_events",
+              "collector_metrics"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "unknown",
+              "partial"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "scope",
+          "detail"
+        ],
+        "title": "OperationalCoverage",
         "type": "object"
       },
       "OperationsFilters": {
@@ -1814,6 +1920,9 @@
             ],
             "title": "Backlog"
           },
+          "coverage": {
+            "$ref": "#/components/schemas/OperationalCoverage"
+          },
           "failures": {
             "items": {
               "$ref": "#/components/schemas/EventView"
@@ -1852,12 +1961,21 @@
             },
             "title": "Stages",
             "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
           "request_id",
           "as_of",
           "observed_at",
+          "coverage",
+          "warnings",
           "failures",
           "stages",
           "metrics"
@@ -1935,6 +2053,9 @@
             "title": "As Of",
             "type": "string"
           },
+          "coverage": {
+            "$ref": "#/components/schemas/OperationalCoverage"
+          },
           "item": {
             "$ref": "#/components/schemas/RunView"
           },
@@ -1953,12 +2074,21 @@
           "request_id": {
             "title": "Request Id",
             "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
           "request_id",
           "as_of",
           "observed_at",
+          "coverage",
+          "warnings",
           "item"
         ],
         "title": "RunDetail",
@@ -1970,6 +2100,9 @@
             "format": "date-time",
             "title": "As Of",
             "type": "string"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/OperationalCoverage"
           },
           "items": {
             "items": {
@@ -2001,8 +2134,23 @@
             ],
             "title": "Observed At"
           },
+          "refresh_required": {
+            "title": "Refresh Required",
+            "type": "boolean"
+          },
           "request_id": {
             "title": "Request Id",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "watermark": {
+            "title": "Watermark",
             "type": "string"
           }
         },
@@ -2010,6 +2158,10 @@
           "request_id",
           "as_of",
           "observed_at",
+          "coverage",
+          "warnings",
+          "refresh_required",
+          "watermark",
           "items"
         ],
         "title": "RunPage",
@@ -2526,78 +2678,17 @@
         "summary": "Logout"
       }
     },
-    "/api/v1/capabilities": {
+    "/api/v1/batches/{id}": {
       "get": {
-        "operationId": "capabilities_api_v1_capabilities_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Capabilities"
-      }
-    },
-    "/api/v1/me": {
-      "get": {
-        "operationId": "me_api_v1_me_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IdentityResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Me"
-      }
-    },
-    "/api/v1/operations/batches": {
-      "get": {
-        "operationId": "batches_api_v1_operations_batches_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BatchPage"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Batches"
-      }
-    },
-    "/api/v1/operations/batches/{generation}/{batch_id}": {
-      "get": {
-        "operationId": "batch_api_v1_operations_batches__generation___batch_id__get",
+        "operationId": "batch_api_v1_batches__id__get",
         "parameters": [
           {
             "in": "path",
-            "name": "generation",
+            "name": "id",
             "required": true,
             "schema": {
-              "title": "Generation",
+              "title": "Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "batch_id",
-            "required": true,
-            "schema": {
-              "title": "Batch Id",
-              "type": "integer"
             }
           }
         ],
@@ -2626,9 +2717,25 @@
         "summary": "Batch"
       }
     },
-    "/api/v1/operations/events": {
+    "/api/v1/capabilities": {
       "get": {
-        "operationId": "events_api_v1_operations_events_get",
+        "operationId": "capabilities_api_v1_capabilities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Capabilities"
+      }
+    },
+    "/api/v1/events": {
+      "get": {
+        "operationId": "events_api_v1_events_get",
         "responses": {
           "200": {
             "content": {
@@ -2642,6 +2749,24 @@
           }
         },
         "summary": "Events"
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "operationId": "me_api_v1_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Me"
       }
     },
     "/api/v1/operations/metrics/{name}": {
@@ -2689,9 +2814,9 @@
         "summary": "Metrics"
       }
     },
-    "/api/v1/operations/overview": {
+    "/api/v1/overview": {
       "get": {
-        "operationId": "overview_api_v1_operations_overview_get",
+        "operationId": "overview_api_v1_overview_get",
         "responses": {
           "200": {
             "content": {
@@ -2707,16 +2832,16 @@
         "summary": "Overview"
       }
     },
-    "/api/v1/operations/runs/{run_id}": {
+    "/api/v1/runs/{id}": {
       "get": {
-        "operationId": "run_api_v1_operations_runs__run_id__get",
+        "operationId": "run_api_v1_runs__id__get",
         "parameters": [
           {
             "in": "path",
-            "name": "run_id",
+            "name": "id",
             "required": true,
             "schema": {
-              "title": "Run Id",
+              "title": "Id",
               "type": "string"
             }
           }
@@ -2746,9 +2871,9 @@
         "summary": "Run"
       }
     },
-    "/api/v1/operations/sources": {
+    "/api/v1/sources": {
       "get": {
-        "operationId": "sources_api_v1_operations_sources_get",
+        "operationId": "sources_api_v1_sources_get",
         "responses": {
           "200": {
             "content": {
@@ -2762,6 +2887,24 @@
           }
         },
         "summary": "Sources"
+      }
+    },
+    "/api/v1/streaming": {
+      "get": {
+        "operationId": "batches_api_v1_streaming_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Batches"
       }
     },
     "/health": {

@@ -19,7 +19,9 @@ async function session(page: Page) {
     route.fulfill({
       json: route.request().url().endsWith("/me")
         ? identity
-        : route.request().url().includes("/operations/")
+        : /\/api\/v1\/(overview|streaming|sources|events)(?:[/?]|$)/.test(
+              route.request().url(),
+            )
           ? {
               request_id: "fixture-r",
               as_of: new Date().toISOString(),
@@ -184,7 +186,7 @@ test("operational tables keep horizontal scrolling inside the narrow viewport", 
   page,
 }, info) => {
   await session(page);
-  await page.route("**/api/v1/operations/overview**", (route) =>
+  await page.route("**/api/v1/overview**", (route) =>
     route.fulfill({
       json: {
         request_id: "fixture-r",

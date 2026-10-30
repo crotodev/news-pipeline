@@ -55,3 +55,11 @@ async def test_range_marks_each_stale_collector_interval_as_a_gap():
 async def test_named_range_bounds_are_enforced_before_any_request(kwargs):
     with pytest.raises(ValueError):
         await read_metrics("http://prometheus:9090","spark_backlog",now=NOW,**kwargs)
+
+
+def test_public_metric_dto_requires_standard_response_metadata():
+    from app.schemas.operations import MetricsView
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):MetricsView(state="unavailable")
+    required={name for name,field in MetricsView.model_fields.items() if field.is_required()}
+    assert {"request_id","as_of","observed_at","coverage","warnings"} <= required

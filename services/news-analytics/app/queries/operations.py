@@ -1,4 +1,5 @@
 """Bounded read-only operational evidence, separate from live metric freshness."""
+import base64
 import hashlib
 import json
 import math
@@ -28,25 +29,38 @@ def event_view(row):
 async def bounded(session, settings):
     await session.execute(text("SELECT set_config('statement_timeout', :timeout, true)"), {"timeout":str(settings.article_timeout_ms)})
 
-async def page_rows(session, table, stamp, identity, filters, codec, scope, *, predicates=()):
+async def dataset_version(session, scope):
+    # Same conservative visibility fence used by article pagination. Read-only
+    # page transactions do not allocate transaction IDs. A late commit changes
+    # the snapshot even if its updated_at predates every maximum in this table.
+    # Unrelated writes can request refresh; no projection payload scan is needed.
+    snapshot = await session.scalar(select(func.pg_current_snapshot().cast(t.Text)))
+    return hashlib.sha256((scope+"|"+snapshot).encode()).hexdigest()
+
+async def page_rows(session, table, stamp, identity, filters, codec, scope, *, predicates=(), mutable=False):
     now=datetime.now(timezone.utc)
     fingerprint=hashlib.sha256(json.dumps({"scope":scope,**filters.model_dump(mode="json",by_alias=True,exclude={"cursor"})},sort_keys=True).encode()).hexdigest()
     cursor=codec.decode(filters.cursor,filter_hash=fingerprint,sort="operations-desc") if filters.cursor else None
-    if cursor:
-        start,end=(datetime.fromisoformat(v) for v in cursor["window"])
-        watermark=datetime.fromisoformat(cursor["watermark"])
-    else:
-        end=filters.to or now; start=filters.from_ or end-timedelta(days=7); watermark=now
+    before=await dataset_version(session,scope) if mutable else None
+    try:
+        start,end=(datetime.fromisoformat(v) for v in cursor["window"]) if cursor else (filters.from_ or (filters.to or now)-timedelta(days=7),filters.to or now)
+        watermark=cursor["watermark"] if cursor else ({"created_before":now.isoformat(),"version":before} if mutable else now.isoformat())
+        cutoff=datetime.fromisoformat(watermark["created_before"] if mutable else watermark)
+        if mutable and (not isinstance(watermark["version"],str) or len(watermark["version"])!=64): raise ValueError()
+    except (ValueError,TypeError,KeyError):
+        raise InvalidCursor() from None
     if not timedelta(0)<end-start<=timedelta(days=366): raise InvalidCursor()
-    clauses=[stamp>=start,stamp<end,table.c.created_at<=watermark,*predicates]
+    clauses=[stamp>=start,stamp<end,table.c.created_at<=cutoff,*predicates]
     if cursor:
         try: last=datetime.fromisoformat(cursor["last"][0])
         except (ValueError,TypeError): raise InvalidCursor() from None
         clauses.append(or_(stamp<last,and_(stamp==last,identity<cursor["last"][1])))
     rows=(await session.execute(select(table, stamp.label("_cursor_at"), identity.label("_cursor_id")).where(*clauses).order_by(stamp.desc(),identity.desc()).limit(filters.limit+1))).mappings().all()
     more=len(rows)>filters.limit; rows=rows[:filters.limit]
-    token=codec.encode(filter_hash=fingerprint,sort="operations-desc",last=[rows[-1]["_cursor_at"].isoformat(),str(rows[-1]["_cursor_id"])],watermark=watermark.isoformat(),window=[start.isoformat(),end.isoformat()]) if more else None
-    return rows,token
+    current=await dataset_version(session,scope) if mutable else None
+    refresh=mutable and (before!=current or watermark["version"]!=current)
+    token=codec.encode(filter_hash=fingerprint,sort="operations-desc",last=[rows[-1]["_cursor_at"].isoformat(),str(rows[-1]["_cursor_id"])],watermark=watermark,window=[start.isoformat(),end.isoformat()]) if more else None
+    return rows,token,refresh,current
 
 async def events(session, filters, codec, *, failures=False):
     c=t.pipeline_events.c; clauses=[]
@@ -58,7 +72,7 @@ async def events(session, filters, codec, *, failures=False):
     if filters.q:
         query="%"+filters.q.replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%"
         clauses.append(or_(*(column.ilike(query,escape="\\") for column in (c.kind,c.service,c.event_id,c.run_id))))
-    rows,token=await page_rows(session,t.pipeline_events,c.observed_at,c.event_id,filters,codec,"failures" if failures else "events",predicates=clauses)
+    rows,token,_,_=await page_rows(session,t.pipeline_events,c.observed_at,c.event_id,filters,codec,"failures" if failures else "events",predicates=clauses)
     return [event_view(row) for row in rows],token
 
 SAFE_ERROR_CODES={"TimeoutError","ConnectionError","OSError","PermissionError","RuntimeError","KafkaException","KafkaError","Py4JJavaError"}
@@ -68,9 +82,29 @@ def sink_view(row):
     result["error_code"]=row["error_code"] if row["error_code"] in SAFE_ERROR_CODES else None
     return result
 
+def encode_batch_id(generation, batch):
+    payload=json.dumps([generation,batch],ensure_ascii=False,separators=(",",":")).encode()
+    return "batch_v1_"+base64.urlsafe_b64encode(payload).rstrip(b"=").decode()
+
+def decode_batch_id(identifier):
+    try:
+        if not isinstance(identifier,str) or not identifier.startswith("batch_v1_") or len(identifier)>2048: raise ValueError()
+        encoded=identifier[len("batch_v1_"):]
+        generation,batch=json.loads(base64.b64decode(encoded+"="*(-len(encoded)%4),altchars=b"-_",validate=True))
+        if not isinstance(generation,str) or not 1<=len(generation)<=256 or type(batch) is not int or not 0<=batch<=9223372036854775807: raise ValueError()
+        if encode_batch_id(generation,batch)!=identifier: raise ValueError()
+        return generation,batch
+    except (ValueError,TypeError,UnicodeError):
+        raise ValueError("invalid_batch_identity") from None
+
+def batch_observed_at(row):
+    values=[row["projection_order"][2] if len(row["projection_order"])>2 else None,
+            row["timing"].get("observed_at"),row["progress_order"][1] if len(row["progress_order"])>1 else None]
+    return max((datetime.fromisoformat(value.replace("Z","+00:00")) for value in values if value),default=None)
+
 async def batch_view(session,row):
     sinks=(await session.execute(select(t.sink_deliveries).where(t.sink_deliveries.c.checkpoint_generation==row["checkpoint_generation"],t.sink_deliveries.c.batch_id==row["batch_id"]).order_by(t.sink_deliveries.c.sink,t.sink_deliveries.c.attempt).limit(100))).mappings().all()
-    return {k:row[k] for k in ("checkpoint_generation","batch_id","status")} | {"observed_at":datetime.fromisoformat(row["projection_order"][2].replace("Z","+00:00")) if len(row["projection_order"])>2 else None,"counters":numbers(row["counters"],COUNTERS),"timing":numbers(row["timing"]),"source_offsets":row["source_offsets"],"sinks":[sink_view(s) for s in sinks]}
+    return {k:row[k] for k in ("checkpoint_generation","batch_id","status")} | {"id":encode_batch_id(row["checkpoint_generation"],row["batch_id"]),"observed_at":batch_observed_at(row),"counters":numbers(row["counters"],COUNTERS),"timing":numbers(row["timing"]),"source_offsets":row["source_offsets"],"sinks":[sink_view(s) for s in sinks]}
 
 async def batches(session,filters,codec):
     c=t.stream_batches.c; clauses=[]
@@ -78,9 +112,11 @@ async def batches(session,filters,codec):
         if getattr(filters,key) is not None: clauses.append(c[key]==getattr(filters,key))
     # A compound identity is needed because batch IDs repeat in new generations.
     identity=(c.checkpoint_generation+":"+func.lpad(c.batch_id.cast(t.Text),20,"0")).label("identity")
-    stamp=func.greatest(c.timing["observed_at"].astext.cast(DateTime(timezone=True)),c.progress_order[1].astext.cast(DateTime(timezone=True))).label("event_at")
-    rows,token=await page_rows(session,t.stream_batches,stamp,identity,filters,codec,"batches",predicates=clauses)
-    return [await batch_view(session,r) for r in rows],token
+    stamp=func.greatest(c.projection_order[2].astext.cast(DateTime(timezone=True)),c.timing["observed_at"].astext.cast(DateTime(timezone=True)),c.progress_order[1].astext.cast(DateTime(timezone=True))).label("event_at")
+    rows,token,refresh,version=await page_rows(session,t.stream_batches,stamp,identity,filters,codec,"batches",predicates=clauses,mutable=True)
+    items=[await batch_view(session,r) for r in rows]
+    current=await dataset_version(session,"batches")
+    return items,token,refresh or current!=version,current
 
 async def run_view(session,row,*,detail=False):
     start=(await session.execute(select(t.pipeline_events.c.payload).where(t.pipeline_events.c.run_id==row["run_id"],t.pipeline_events.c.kind=="crawl.started").order_by(t.pipeline_events.c.observed_at.desc(),t.pipeline_events.c.event_id.desc()).limit(1))).scalar_one_or_none()
@@ -103,5 +139,7 @@ async def runs(session,filters,codec):
     clauses=[c.source.in_(filters.sources)] if filters.sources else []
     if filters.run_id: clauses.append(c.run_id==filters.run_id)
     stamp=func.greatest(c.started_at,c.finished_at,c.last_heartbeat).label("event_at")
-    rows,token=await page_rows(session,t.crawl_runs,stamp,c.run_id,filters,codec,"runs",predicates=clauses)
-    return [await run_view(session,r) for r in rows],token
+    rows,token,refresh,version=await page_rows(session,t.crawl_runs,stamp,c.run_id,filters,codec,"runs",predicates=clauses,mutable=True)
+    items=[await run_view(session,r) for r in rows]
+    current=await dataset_version(session,"runs")
+    return items,token,refresh or current!=version,current

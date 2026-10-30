@@ -14,7 +14,7 @@ it("renders authenticated operational evidence and drill-down", async () => {
 it("retains failures, observation time and unknown metrics after polling disconnects", async () => {
   let disconnected = false;
   mountOperations(<OverviewPage />, "/overview", (url) =>
-    url.includes("/operations/") && disconnected
+    url.includes("/overview?") && disconnected
       ? new Response(
           JSON.stringify({
             detail: "Metrics path unavailable",
@@ -48,9 +48,8 @@ it("cancels active requests when the document becomes hidden", async () => {
   act(() => document.dispatchEvent(new Event("visibilitychange")));
   await waitFor(() =>
     expect(
-      fetcher.mock.calls.filter(([url]) =>
-        String(url).includes("/operations/overview"),
-      ).length,
+      fetcher.mock.calls.filter(([url]) => String(url).includes("/overview"))
+        .length,
     ).toBeGreaterThan(1),
   );
 });
@@ -59,7 +58,7 @@ it("aborts a pending poll when hidden while retaining the last evidence", async 
   let pending = false,
     signal: AbortSignal | undefined;
   mountOperations(<OverviewPage />, "/overview", (url, options) => {
-    if (!pending || !url.includes("/operations/")) return;
+    if (!pending || !url.includes("/overview?")) return;
     signal = options?.signal as AbortSignal;
     return new Promise<Response>((_resolve, reject) =>
       signal?.addEventListener("abort", () =>

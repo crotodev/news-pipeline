@@ -7,12 +7,14 @@ import {
   Pages,
   QueryState,
   Status,
+  RefreshNotice,
 } from "../operations/OperationsShared";
 import { BatchDrawer } from "./BatchDrawer";
 export function StreamingPage() {
   const ops = useOperations("batches"),
     data = ops.query.data,
     [selected, setSelected] = useState<{
+      id: string;
       generation: string;
       batch: number;
     } | null>(null);
@@ -37,6 +39,10 @@ export function StreamingPage() {
               <h2>Batch ledger</h2>
               <span>Independent sink outcomes retained</span>
             </div>
+            <RefreshNotice
+              required={data.refresh_required}
+              onRefresh={ops.refresh}
+            />
             {data.items.length ? (
               <div className="ops-table-wrap">
                 <table className="ops-table" aria-label="Spark batches">
@@ -60,6 +66,7 @@ export function StreamingPage() {
                           <button
                             onClick={() =>
                               setSelected({
+                                id: item.id,
                                 generation: item.checkpoint_generation,
                                 batch: item.batch_id,
                               })
@@ -95,7 +102,7 @@ export function StreamingPage() {
               <DataState state="empty" observedAt={data.observed_at} />
             )}
             <Pages
-              cursor={data.next_cursor}
+              cursor={data.refresh_required ? null : data.next_cursor}
               hasCursor={!!ops.filters.cursor}
               onNext={ops.next}
               onFirst={() => ops.update({ cursor: null })}
@@ -105,6 +112,7 @@ export function StreamingPage() {
       </QueryState>
       {selected && (
         <BatchDrawer
+          id={selected.id}
           generation={selected.generation}
           batch={selected.batch}
           zone={ops.zone}
