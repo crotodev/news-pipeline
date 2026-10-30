@@ -174,6 +174,7 @@ def article_rows(grain: str, *, body: bool = False):
         result.c.category_label,
         result.c.category_score,
         result.c.model_version_ids,
+        result.c.inferred_at.label("inferred_at"),
         has_error.label("has_error"),
         transport.label("transport"),
         receipt_status.label("receipt_status"),
@@ -227,6 +228,18 @@ def filtered_rows(filters: ArticleFilters, window):
         predicates.append(
             exists(select(1).select_from(versions).where(versions.c.value.in_(filters.model_version_ids)))
         )
+    for cohort in filters.cohort:
+        if cohort.kind == "labels":
+            column = rows.c[cohort.field]
+            member = column.in_(cohort.values) if cohort.operator == "in" else column.not_in(cohort.values)
+            predicates.append(or_(column.is_(None), member) if cohort.include_null else and_(column.is_not(None), member))
+        elif cohort.kind == "confidence":
+            column = rows.c[cohort.field]
+            predicates.append(column.is_(None) if cohort.missing else and_(
+                column >= cohort.lower, column <= cohort.upper if cohort.upper_inclusive else column < cohort.upper))
+        else:
+            column = rows.c.model_version_ids[cohort.model_kind].as_string()
+            predicates.append(column.is_(None) if cohort.version is None else column == cohort.version)
     if filters.q:
         predicates.append(
             rows.c.search_vector.op("@@")(func.websearch_to_tsquery(cast(literal("simple"), REGCONFIG), filters.q))
@@ -307,7 +320,7 @@ def _last_predicate(rows, sort, last):
 
 def public_row(row):
     # Never expose TSVECTOR, unbounded receipt payloads or article bodies in lists.
-    value = {key: val for key, val in row.items() if key != "search_vector"}
+    value = {key: val for key, val in row.items() if key not in {"search_vector", "inferred_at"}}
     value["quality_flags"] = sorted(set(value["quality_flags"]))
     return value
 

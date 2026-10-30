@@ -1,4 +1,38 @@
 export interface paths {
+    "/api/v1/analytics/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Catalog */
+        get: operations["get_catalog_api_v1_analytics_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Query */
+        post: operations["query_api_v1_analytics_query_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/articles": {
         parameters: {
             query?: never;
@@ -292,6 +326,226 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AnalyticsLimits */
+        AnalyticsLimits: {
+            /**
+             * Lexical Max Rows
+             * @default 10000
+             */
+            lexical_max_rows: number;
+            /**
+             * Max Bins
+             * @default 20
+             */
+            max_bins: number;
+            /**
+             * Max Cohort Bytes
+             * @default 4096
+             */
+            max_cohort_bytes: number;
+            /**
+             * Max Cohort Predicates
+             * @default 8
+             */
+            max_cohort_predicates: number;
+            /**
+             * Max Cohort Values
+             * @default 50
+             */
+            max_cohort_values: number;
+            /**
+             * Max Confidence Cohorts
+             * @default 20
+             */
+            max_confidence_cohorts: number;
+            /**
+             * Max Model Versions
+             * @default 100
+             */
+            max_model_versions: number;
+            /**
+             * Max Time Buckets
+             * @default 400
+             */
+            max_time_buckets: number;
+            /**
+             * Max Top N
+             * @default 50
+             */
+            max_top_n: number;
+            /**
+             * Max Window Days
+             * @default 366
+             */
+            max_window_days: number;
+        };
+        /** AnalyticsPeriod */
+        AnalyticsPeriod: {
+            coverage: components["schemas"]["DatasetCoverage"];
+            /** Eligible Count */
+            eligible_count: number;
+            /**
+             * From
+             * Format: date-time
+             */
+            from: string;
+            /**
+             * Period
+             * @enum {string}
+             */
+            period: "current" | "prior";
+            /** Points */
+            points: components["schemas"]["AnalyticsPoint"][];
+            /** Sample Count */
+            sample_count: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "insufficient_data" | "insufficient_history";
+            /**
+             * To
+             * Format: date-time
+             */
+            to: string;
+        };
+        /** AnalyticsPoint */
+        AnalyticsPoint: {
+            /** Bin Lower */
+            bin_lower?: number | null;
+            /** Bin Upper */
+            bin_upper?: number | null;
+            /**
+             * Bin Upper Inclusive
+             * @default false
+             */
+            bin_upper_inclusive: boolean;
+            /** Bucket End */
+            bucket_end?: string | null;
+            /** Bucket Start */
+            bucket_start?: string | null;
+            distribution?: components["schemas"]["Distribution"] | null;
+            drilldown?: components["schemas"]["ArticleFilters"] | null;
+            /**
+             * Drilldown Supported
+             * @default true
+             */
+            drilldown_supported: boolean;
+            /** Eligible Count */
+            eligible_count: number;
+            /**
+             * Is Other
+             * @default false
+             */
+            is_other: boolean;
+            /** Key */
+            key: string | null;
+            /** Model Version Ids */
+            model_version_ids?: {
+                [key: string]: string | null;
+            } | null;
+            /** Numerator */
+            numerator?: number | null;
+            /** Sample Count */
+            sample_count: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "insufficient_data";
+            /** Value */
+            value: number | null;
+        };
+        /** AnalyticsQuery */
+        AnalyticsQuery: {
+            /**
+             * Bins
+             * @default 10
+             */
+            bins: number;
+            /**
+             * Bucket
+             * @default day
+             * @enum {string}
+             */
+            bucket: "hour" | "day";
+            /**
+             * Comparison
+             * @default none
+             * @enum {string}
+             */
+            comparison: "none" | "previous_period";
+            /**
+             * Dimension
+             * @default none
+             * @enum {string}
+             */
+            dimension: "none" | "source" | "category" | "sentiment" | "time";
+            /** Field */
+            field?: ("title" | "author" | "summary" | "source" | "published_at" | "scraped_at" | "sentiment_label" | "sentiment_score" | "category_label" | "category_score") | null;
+            filters?: components["schemas"]["ArticleFilters"];
+            /** Label */
+            label?: string | null;
+            /**
+             * Metric
+             * @enum {string}
+             */
+            metric: "count" | "error_proportion" | "sentiment_proportion" | "category_proportion" | "field_completeness" | "latency_distribution" | "confidence_histogram" | "lexical_terms";
+            /** Operator */
+            operator?: ("count" | "proportion" | "distribution" | "histogram" | "frequency") | null;
+            /**
+             * Timezone
+             * @default UTC
+             */
+            timezone: string;
+            /**
+             * Top N
+             * @default 10
+             */
+            top_n: number;
+        };
+        /** AnalyticsResponse */
+        AnalyticsResponse: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            comparison?: components["schemas"]["Comparison"] | null;
+            coverage: components["schemas"]["DatasetCoverage"];
+            /**
+             * Execution
+             * @default direct
+             * @constant
+             */
+            execution: "direct";
+            lexical_policy?: components["schemas"]["LexicalPolicy"] | null;
+            /** Observed At */
+            observed_at: string | null;
+            /** Periods */
+            periods: components["schemas"]["AnalyticsPeriod"][];
+            /** Request Id */
+            request_id: string;
+            /** Selected Model Versions */
+            selected_model_versions: string[];
+            /**
+             * Selected Model Versions Complete
+             * @default true
+             * @constant
+             */
+            selected_model_versions_complete: true;
+            spec: components["schemas"]["AnalyticsQuery"];
+            time_bucketing?: components["schemas"]["TimeBucketing"];
+            /** Warnings */
+            warnings: string[];
+            /** Watermark */
+            watermark: string;
+            /**
+             * Watermark Scope
+             * @constant
+             */
+            watermark_scope: "database";
+        };
         /** ArticleCount */
         ArticleCount: {
             /**
@@ -419,6 +673,8 @@ export interface components {
              * @default null
              */
             category_score_min: number | null;
+            /** Cohort */
+            cohort?: (components["schemas"]["LabelCohort"] | components["schemas"]["ConfidenceCohort"] | components["schemas"]["ModelVersionCohort"])[];
             /**
              * From
              * @default null
@@ -664,6 +920,75 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /** CatalogResponse */
+        CatalogResponse: {
+            /**
+             * Confidence Semantics
+             * @default Model output confidence, never accuracy; separate selected model-kind/version cohorts.
+             */
+            confidence_semantics: string;
+            /**
+             * Grains
+             * @default [
+             *       "latest_article",
+             *       "revision",
+             *       "receipt"
+             *     ]
+             */
+            grains: string[];
+            lexical_policy: components["schemas"]["LexicalPolicy"];
+            limits?: components["schemas"]["AnalyticsLimits"];
+            /** Metrics */
+            metrics: components["schemas"]["MetricDefinition"][];
+            /** Request Id */
+            request_id: string;
+            time_bucketing?: components["schemas"]["TimeBucketing"];
+        };
+        /** Comparison */
+        Comparison: {
+            /** Absolute Change */
+            absolute_change?: number | null;
+            /** Relative Change */
+            relative_change?: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "insufficient_history" | "zero_denominator" | "unsupported";
+        };
+        /** ConfidenceCohort */
+        ConfidenceCohort: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "sentiment_score" | "category_score";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "confidence";
+            /**
+             * Lower
+             * @default null
+             */
+            lower: number | null;
+            /**
+             * Missing
+             * @default false
+             */
+            missing: boolean;
+            /**
+             * Upper
+             * @default null
+             */
+            upper: number | null;
+            /**
+             * Upper Inclusive
+             * @default false
+             */
+            upper_inclusive: boolean;
+        };
         /** DatasetCoverage */
         DatasetCoverage: {
             /** Partitions */
@@ -688,6 +1013,17 @@ export interface components {
             window?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** Distribution */
+        Distribution: {
+            /** Max */
+            max: number | null;
+            /** Min */
+            min: number | null;
+            /** P50 */
+            p50: number | null;
+            /** P95 */
+            p95: number | null;
         };
         /** EventPage */
         EventPage: {
@@ -749,6 +1085,83 @@ export interface components {
             timezone: string;
             user: components["schemas"]["UserResponse"];
         };
+        /** LabelCohort */
+        LabelCohort: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "source" | "category_label" | "sentiment_label";
+            /**
+             * Include Null
+             * @default false
+             */
+            include_null: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "labels";
+            /**
+             * Operator
+             * @default in
+             * @enum {string}
+             */
+            operator: "in" | "not_in";
+            /** Values */
+            values?: string[];
+        };
+        /** LexicalPolicy */
+        LexicalPolicy: {
+            /**
+             * Case Policy
+             * @default ASCII lowercase; non-ASCII letters are separators
+             * @constant
+             */
+            case_policy: "ASCII lowercase; non-ASCII letters are separators";
+            /**
+             * Counting
+             * @default distinct_grain_rows_containing_term
+             * @constant
+             */
+            counting: "distinct_grain_rows_containing_term";
+            /**
+             * Fields
+             * @default [
+             *       "title"
+             *     ]
+             */
+            fields: string[];
+            /**
+             * Label
+             * @default lexical terms
+             * @constant
+             */
+            label: "lexical terms";
+            /**
+             * Max Rows
+             * @default 10000
+             */
+            max_rows: number;
+            /**
+             * Max Title Characters
+             * @default 512
+             */
+            max_title_characters: number;
+            /** Stopwords */
+            stopwords: string[];
+            /**
+             * Token Pattern
+             * @default [a-z]{2,32}
+             */
+            token_pattern: string;
+            /**
+             * Version
+             * @default title-ascii-v1
+             * @constant
+             */
+            version: "title-ascii-v1";
+        };
         /** LoginRequest */
         LoginRequest: {
             /** Email */
@@ -767,6 +1180,40 @@ export interface components {
             request_id: string;
             /** Status */
             status: string;
+        };
+        /** MetricDefinition */
+        MetricDefinition: {
+            /** Denominator */
+            denominator: string;
+            /** Dimensions */
+            dimensions: ("none" | "source" | "category" | "sentiment" | "time")[];
+            /**
+             * Drilldown Supported
+             * @default true
+             */
+            drilldown_supported: boolean;
+            /**
+             * Fields
+             * @default []
+             */
+            fields: ("title" | "author" | "summary" | "source" | "published_at" | "scraped_at" | "sentiment_label" | "sentiment_score" | "category_label" | "category_score")[];
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "count" | "error_proportion" | "sentiment_proportion" | "category_proportion" | "field_completeness" | "latency_distribution" | "confidence_histogram" | "lexical_terms";
+            /**
+             * Operator
+             * @enum {string}
+             */
+            operator: "count" | "proportion" | "distribution" | "histogram" | "frequency";
+            /**
+             * Requires Label
+             * @default false
+             */
+            requires_label: boolean;
+            /** Unit */
+            unit: string;
         };
         /** MetricPoint */
         MetricPoint: {
@@ -807,6 +1254,21 @@ export interface components {
             state: "ok" | "stale" | "empty" | "unavailable" | "disconnected" | "insufficient-history";
             /** Warnings */
             warnings: string[];
+        };
+        /** ModelVersionCohort */
+        ModelVersionCohort: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "model_version";
+            /**
+             * Model Kind
+             * @enum {string}
+             */
+            model_kind: "sentiment" | "topic";
+            /** Version */
+            version: string | null;
         };
         /** OperationalCoverage */
         OperationalCoverage: {
@@ -1038,6 +1500,50 @@ export interface components {
             /** State */
             state: string;
         };
+        /** TimeBucketing */
+        TimeBucketing: {
+            /**
+             * Alignment
+             * @default UTC
+             * @constant
+             */
+            alignment: "UTC";
+            /**
+             * Boundaries
+             * @default lower_inclusive_upper_exclusive
+             * @constant
+             */
+            boundaries: "lower_inclusive_upper_exclusive";
+            /**
+             * Day Seconds
+             * @default 86400
+             * @constant
+             */
+            day_seconds: 86400;
+            /**
+             * Definition
+             * @default Fixed UTC intervals; a day is 24 hours, not a local calendar day.
+             */
+            definition: string;
+            /**
+             * Empty Buckets
+             * @default omitted
+             * @constant
+             */
+            empty_buckets: "omitted";
+            /**
+             * Hour Seconds
+             * @default 3600
+             * @constant
+             */
+            hour_seconds: 3600;
+            /**
+             * Timezone Role
+             * @default display_labels_only
+             * @constant
+             */
+            timezone_role: "display_labels_only";
+        };
         /** UserResponse */
         UserResponse: {
             /** Email */
@@ -1065,6 +1571,59 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_catalog_api_v1_analytics_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogResponse"];
+                };
+            };
+        };
+    };
+    query_api_v1_analytics_query_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalyticsQuery"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     articles_api_v1_articles_get: {
         parameters: {
             query?: never;

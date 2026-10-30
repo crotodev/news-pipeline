@@ -49,7 +49,8 @@ def install_problems(app: FastAPI):
 
     @app.exception_handler(Problem)
     async def handle_problem(request, error):
-        return problem_response(request, error.status, error.code, error.detail, headers=error.headers)
+        return problem_response(request, error.status, error.code, error.detail, headers=error.headers,
+                                stale=True if error.status == 503 and request.url.path.startswith("/api/v1/analytics") else None)
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation(request, error):
@@ -60,7 +61,7 @@ def install_problems(app: FastAPI):
     @app.exception_handler(SQLAlchemyError)
     async def handle_database(request, error):
         return problem_response(request, 503, "dependency_unavailable", "Database unavailable",
-                                stale=True if request.url.path.startswith("/api/v1/articles") else None)
+                                stale=True if request.url.path.startswith(("/api/v1/articles", "/api/v1/analytics")) else None)
 
     @app.exception_handler(HTTPException)
     async def handle_http(request, error):

@@ -1,6 +1,528 @@
 {
   "components": {
     "schemas": {
+      "AnalyticsLimits": {
+        "properties": {
+          "lexical_max_rows": {
+            "default": 10000,
+            "title": "Lexical Max Rows",
+            "type": "integer"
+          },
+          "max_bins": {
+            "default": 20,
+            "title": "Max Bins",
+            "type": "integer"
+          },
+          "max_cohort_bytes": {
+            "default": 4096,
+            "title": "Max Cohort Bytes",
+            "type": "integer"
+          },
+          "max_cohort_predicates": {
+            "default": 8,
+            "title": "Max Cohort Predicates",
+            "type": "integer"
+          },
+          "max_cohort_values": {
+            "default": 50,
+            "title": "Max Cohort Values",
+            "type": "integer"
+          },
+          "max_confidence_cohorts": {
+            "default": 20,
+            "title": "Max Confidence Cohorts",
+            "type": "integer"
+          },
+          "max_model_versions": {
+            "default": 100,
+            "title": "Max Model Versions",
+            "type": "integer"
+          },
+          "max_time_buckets": {
+            "default": 400,
+            "title": "Max Time Buckets",
+            "type": "integer"
+          },
+          "max_top_n": {
+            "default": 50,
+            "title": "Max Top N",
+            "type": "integer"
+          },
+          "max_window_days": {
+            "default": 366,
+            "title": "Max Window Days",
+            "type": "integer"
+          }
+        },
+        "title": "AnalyticsLimits",
+        "type": "object"
+      },
+      "AnalyticsPeriod": {
+        "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/DatasetCoverage"
+          },
+          "eligible_count": {
+            "title": "Eligible Count",
+            "type": "integer"
+          },
+          "from": {
+            "format": "date-time",
+            "title": "From",
+            "type": "string"
+          },
+          "period": {
+            "enum": [
+              "current",
+              "prior"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "sample_count": {
+            "title": "Sample Count",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "insufficient_data",
+              "insufficient_history"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "to": {
+            "format": "date-time",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "period",
+          "from",
+          "to",
+          "state",
+          "sample_count",
+          "eligible_count",
+          "points",
+          "coverage"
+        ],
+        "title": "AnalyticsPeriod",
+        "type": "object"
+      },
+      "AnalyticsPoint": {
+        "properties": {
+          "bin_lower": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bin Lower"
+          },
+          "bin_upper": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bin Upper"
+          },
+          "bin_upper_inclusive": {
+            "default": false,
+            "title": "Bin Upper Inclusive",
+            "type": "boolean"
+          },
+          "bucket_end": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bucket End"
+          },
+          "bucket_start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bucket Start"
+          },
+          "distribution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Distribution"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "drilldown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArticleFilters"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "drilldown_supported": {
+            "default": true,
+            "title": "Drilldown Supported",
+            "type": "boolean"
+          },
+          "eligible_count": {
+            "title": "Eligible Count",
+            "type": "integer"
+          },
+          "is_other": {
+            "default": false,
+            "title": "Is Other",
+            "type": "boolean"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "model_version_ids": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version Ids"
+          },
+          "numerator": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numerator"
+          },
+          "sample_count": {
+            "title": "Sample Count",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "insufficient_data"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "value",
+          "state",
+          "sample_count",
+          "eligible_count"
+        ],
+        "title": "AnalyticsPoint",
+        "type": "object"
+      },
+      "AnalyticsQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "bins": {
+            "default": 10,
+            "maximum": 20.0,
+            "minimum": 2.0,
+            "title": "Bins",
+            "type": "integer"
+          },
+          "bucket": {
+            "default": "day",
+            "enum": [
+              "hour",
+              "day"
+            ],
+            "title": "Bucket",
+            "type": "string"
+          },
+          "comparison": {
+            "default": "none",
+            "enum": [
+              "none",
+              "previous_period"
+            ],
+            "title": "Comparison",
+            "type": "string"
+          },
+          "dimension": {
+            "default": "none",
+            "enum": [
+              "none",
+              "source",
+              "category",
+              "sentiment",
+              "time"
+            ],
+            "title": "Dimension",
+            "type": "string"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "enum": [
+                  "title",
+                  "author",
+                  "summary",
+                  "source",
+                  "published_at",
+                  "scraped_at",
+                  "sentiment_label",
+                  "sentiment_score",
+                  "category_label",
+                  "category_score"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/ArticleFilters"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "metric": {
+            "enum": [
+              "count",
+              "error_proportion",
+              "sentiment_proportion",
+              "category_proportion",
+              "field_completeness",
+              "latency_distribution",
+              "confidence_histogram",
+              "lexical_terms"
+            ],
+            "title": "Metric",
+            "type": "string"
+          },
+          "operator": {
+            "anyOf": [
+              {
+                "enum": [
+                  "count",
+                  "proportion",
+                  "distribution",
+                  "histogram",
+                  "frequency"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operator"
+          },
+          "timezone": {
+            "default": "UTC",
+            "maxLength": 100,
+            "title": "Timezone",
+            "type": "string"
+          },
+          "top_n": {
+            "default": 10,
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Top N",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "metric"
+        ],
+        "title": "AnalyticsQuery",
+        "type": "object"
+      },
+      "AnalyticsResponse": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Comparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/DatasetCoverage"
+          },
+          "execution": {
+            "const": "direct",
+            "default": "direct",
+            "title": "Execution",
+            "type": "string"
+          },
+          "lexical_policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LexicalPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "periods": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsPeriod"
+            },
+            "title": "Periods",
+            "type": "array"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "selected_model_versions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Selected Model Versions",
+            "type": "array"
+          },
+          "selected_model_versions_complete": {
+            "const": true,
+            "default": true,
+            "title": "Selected Model Versions Complete",
+            "type": "boolean"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/AnalyticsQuery"
+          },
+          "time_bucketing": {
+            "$ref": "#/components/schemas/TimeBucketing"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "watermark": {
+            "title": "Watermark",
+            "type": "string"
+          },
+          "watermark_scope": {
+            "const": "database",
+            "title": "Watermark Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "as_of",
+          "observed_at",
+          "coverage",
+          "warnings",
+          "watermark",
+          "watermark_scope",
+          "spec",
+          "periods",
+          "selected_model_versions"
+        ],
+        "title": "AnalyticsResponse",
+        "type": "object"
+      },
       "ArticleCount": {
         "properties": {
           "type": {
@@ -494,6 +1016,32 @@
             ],
             "default": null,
             "title": "Category Score Min"
+          },
+          "cohort": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "confidence": "#/components/schemas/ConfidenceCohort",
+                  "labels": "#/components/schemas/LabelCohort",
+                  "model_version": "#/components/schemas/ModelVersionCohort"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/LabelCohort"
+                },
+                {
+                  "$ref": "#/components/schemas/ConfidenceCohort"
+                },
+                {
+                  "$ref": "#/components/schemas/ModelVersionCohort"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Cohort",
+            "type": "array"
           },
           "from": {
             "anyOf": [
@@ -1310,6 +1858,157 @@
         "title": "BatchView",
         "type": "object"
       },
+      "CatalogResponse": {
+        "properties": {
+          "confidence_semantics": {
+            "default": "Model output confidence, never accuracy; separate selected model-kind/version cohorts.",
+            "title": "Confidence Semantics",
+            "type": "string"
+          },
+          "grains": {
+            "default": [
+              "latest_article",
+              "revision",
+              "receipt"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Grains",
+            "type": "array"
+          },
+          "lexical_policy": {
+            "$ref": "#/components/schemas/LexicalPolicy"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/AnalyticsLimits"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/MetricDefinition"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "time_bucketing": {
+            "$ref": "#/components/schemas/TimeBucketing"
+          }
+        },
+        "required": [
+          "metrics",
+          "lexical_policy",
+          "request_id"
+        ],
+        "title": "CatalogResponse",
+        "type": "object"
+      },
+      "Comparison": {
+        "properties": {
+          "absolute_change": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Absolute Change"
+          },
+          "relative_change": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relative Change"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "insufficient_history",
+              "zero_denominator",
+              "unsupported"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "Comparison",
+        "type": "object"
+      },
+      "ConfidenceCohort": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "enum": [
+              "sentiment_score",
+              "category_score"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "kind": {
+            "const": "confidence",
+            "title": "Kind",
+            "type": "string"
+          },
+          "lower": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Lower"
+          },
+          "missing": {
+            "default": false,
+            "title": "Missing",
+            "type": "boolean"
+          },
+          "upper": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Upper"
+          },
+          "upper_inclusive": {
+            "default": false,
+            "title": "Upper Inclusive",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "field"
+        ],
+        "title": "ConfidenceCohort",
+        "type": "object"
+      },
       "DatasetCoverage": {
         "properties": {
           "partitions": {
@@ -1363,6 +2062,62 @@
           "receipt_links"
         ],
         "title": "DatasetCoverage",
+        "type": "object"
+      },
+      "Distribution": {
+        "properties": {
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "p50": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P50"
+          },
+          "p95": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95"
+          }
+        },
+        "required": [
+          "min",
+          "p50",
+          "p95",
+          "max"
+        ],
+        "title": "Distribution",
         "type": "object"
       },
       "EventPage": {
@@ -1551,6 +2306,118 @@
         "title": "IdentityResponse",
         "type": "object"
       },
+      "LabelCohort": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "enum": [
+              "source",
+              "category_label",
+              "sentiment_label"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "include_null": {
+            "default": false,
+            "title": "Include Null",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "labels",
+            "title": "Kind",
+            "type": "string"
+          },
+          "operator": {
+            "default": "in",
+            "enum": [
+              "in",
+              "not_in"
+            ],
+            "title": "Operator",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "field"
+        ],
+        "title": "LabelCohort",
+        "type": "object"
+      },
+      "LexicalPolicy": {
+        "properties": {
+          "case_policy": {
+            "const": "ASCII lowercase; non-ASCII letters are separators",
+            "default": "ASCII lowercase; non-ASCII letters are separators",
+            "title": "Case Policy",
+            "type": "string"
+          },
+          "counting": {
+            "const": "distinct_grain_rows_containing_term",
+            "default": "distinct_grain_rows_containing_term",
+            "title": "Counting",
+            "type": "string"
+          },
+          "fields": {
+            "default": [
+              "title"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "label": {
+            "const": "lexical terms",
+            "default": "lexical terms",
+            "title": "Label",
+            "type": "string"
+          },
+          "max_rows": {
+            "default": 10000,
+            "title": "Max Rows",
+            "type": "integer"
+          },
+          "max_title_characters": {
+            "default": 512,
+            "title": "Max Title Characters",
+            "type": "integer"
+          },
+          "stopwords": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stopwords",
+            "type": "array"
+          },
+          "token_pattern": {
+            "default": "[a-z]{2,32}",
+            "title": "Token Pattern",
+            "type": "string"
+          },
+          "version": {
+            "const": "title-ascii-v1",
+            "default": "title-ascii-v1",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stopwords"
+        ],
+        "title": "LexicalPolicy",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "email": {
@@ -1606,6 +2473,96 @@
           "status"
         ],
         "title": "LogoutResponse",
+        "type": "object"
+      },
+      "MetricDefinition": {
+        "properties": {
+          "denominator": {
+            "title": "Denominator",
+            "type": "string"
+          },
+          "dimensions": {
+            "items": {
+              "enum": [
+                "none",
+                "source",
+                "category",
+                "sentiment",
+                "time"
+              ],
+              "type": "string"
+            },
+            "title": "Dimensions",
+            "type": "array"
+          },
+          "drilldown_supported": {
+            "default": true,
+            "title": "Drilldown Supported",
+            "type": "boolean"
+          },
+          "fields": {
+            "default": [],
+            "items": {
+              "enum": [
+                "title",
+                "author",
+                "summary",
+                "source",
+                "published_at",
+                "scraped_at",
+                "sentiment_label",
+                "sentiment_score",
+                "category_label",
+                "category_score"
+              ],
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "id": {
+            "enum": [
+              "count",
+              "error_proportion",
+              "sentiment_proportion",
+              "category_proportion",
+              "field_completeness",
+              "latency_distribution",
+              "confidence_histogram",
+              "lexical_terms"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "operator": {
+            "enum": [
+              "count",
+              "proportion",
+              "distribution",
+              "histogram",
+              "frequency"
+            ],
+            "title": "Operator",
+            "type": "string"
+          },
+          "requires_label": {
+            "default": false,
+            "title": "Requires Label",
+            "type": "boolean"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "operator",
+          "dimensions",
+          "unit",
+          "denominator"
+        ],
+        "title": "MetricDefinition",
         "type": "object"
       },
       "MetricPoint": {
@@ -1720,6 +2677,44 @@
           "state"
         ],
         "title": "MetricsView",
+        "type": "object"
+      },
+      "ModelVersionCohort": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "model_version",
+            "title": "Kind",
+            "type": "string"
+          },
+          "model_kind": {
+            "enum": [
+              "sentiment",
+              "topic"
+            ],
+            "title": "Model Kind",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "kind",
+          "model_kind",
+          "version"
+        ],
+        "title": "ModelVersionCohort",
         "type": "object"
       },
       "OperationalCoverage": {
@@ -2423,6 +3418,53 @@
         "title": "StageView",
         "type": "object"
       },
+      "TimeBucketing": {
+        "properties": {
+          "alignment": {
+            "const": "UTC",
+            "default": "UTC",
+            "title": "Alignment",
+            "type": "string"
+          },
+          "boundaries": {
+            "const": "lower_inclusive_upper_exclusive",
+            "default": "lower_inclusive_upper_exclusive",
+            "title": "Boundaries",
+            "type": "string"
+          },
+          "day_seconds": {
+            "const": 86400,
+            "default": 86400,
+            "title": "Day Seconds",
+            "type": "integer"
+          },
+          "definition": {
+            "default": "Fixed UTC intervals; a day is 24 hours, not a local calendar day.",
+            "title": "Definition",
+            "type": "string"
+          },
+          "empty_buckets": {
+            "const": "omitted",
+            "default": "omitted",
+            "title": "Empty Buckets",
+            "type": "string"
+          },
+          "hour_seconds": {
+            "const": 3600,
+            "default": 3600,
+            "title": "Hour Seconds",
+            "type": "integer"
+          },
+          "timezone_role": {
+            "const": "display_labels_only",
+            "default": "display_labels_only",
+            "title": "Timezone Role",
+            "type": "string"
+          }
+        },
+        "title": "TimeBucketing",
+        "type": "object"
+      },
       "UserResponse": {
         "properties": {
           "email": {
@@ -2487,6 +3529,62 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/analytics/catalog": {
+      "get": {
+        "operationId": "get_catalog_api_v1_analytics_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Catalog"
+      }
+    },
+    "/api/v1/analytics/query": {
+      "post": {
+        "operationId": "query_api_v1_analytics_query_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalyticsQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Query"
+      }
+    },
     "/api/v1/articles": {
       "get": {
         "operationId": "articles_api_v1_articles_get",

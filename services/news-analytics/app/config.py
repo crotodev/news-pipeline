@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     retention_rollup_days: RetentionDays = 365
     page_default: int = Field(default=50, ge=1, le=200)
     page_max: int = Field(default=200, ge=1, le=200)
+    analytics_timeout_ms: int = Field(default=5000, ge=100, le=60000)
     article_timeout_ms: int = Field(default=2000, ge=100, le=60000)
     fulltext_timeout_ms: int = Field(default=1500, ge=100, le=60000)
     export_timeout_ms: int = Field(default=15000, ge=100, le=120000)

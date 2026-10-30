@@ -5,6 +5,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.schemas.cohorts import CohortPredicate, validate_cohort_size
+
 Grain = Literal["latest_article", "revision", "receipt"]
 TimeBasis = Literal["scraped", "published", "received"]
 SORT_FIELDS = ("scraped_at", "published_at", "received_at", "title", "source", "sentiment_score", "category_score")
@@ -28,6 +30,12 @@ class ArticleFilters(BaseModel):
     quality_flags: list[str] = Field(default_factory=list, max_length=100)
     model_version_ids: list[str] = Field(default_factory=list, max_length=100)
     q: str | None = Field(default=None, max_length=256)
+    cohort: list[CohortPredicate] = Field(default_factory=list, max_length=8)
+
+    @field_validator("cohort", mode="before")
+    @classmethod
+    def bounded_cohort(cls, values):
+        return validate_cohort_size(values)
 
     @model_validator(mode="before")
     @classmethod

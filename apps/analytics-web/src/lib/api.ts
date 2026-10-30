@@ -35,8 +35,9 @@ export function articleParams(filters: ArticleQuery): URLSearchParams {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
     if (value === undefined || value === null || value === "") continue;
-    if (Array.isArray(value))
-      for (const entry of value) params.append(key + "[]", entry);
+    if (key === "cohort") params.set(key, JSON.stringify(value));
+    else if (Array.isArray(value))
+      for (const entry of value) params.append(key + "[]", String(entry));
     else params.set(key, String(value));
   }
   return params;

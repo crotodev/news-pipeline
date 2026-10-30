@@ -1,5 +1,6 @@
 """Authenticated article search and bounded detail, revisions and receipt lineage."""
 
+import json
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Request
 from fastapi.exceptions import RequestValidationError
@@ -40,6 +41,10 @@ async def parse_query(request: Request) -> QuerySpec:
     page_values = {key: values.pop(key) for key in ("limit", "sort", "cursor") if key in values}
     page_values.setdefault("limit", request.app.state.settings.page_default)
     try:
+        if "cohort" in values:
+            if len(values["cohort"].encode("utf-8")) > 4096:
+                raise ValueError("Cohort exceeds byte limit")
+            values["cohort"] = json.loads(values["cohort"])
         filters = ArticleFilters.model_validate(values)
         filters.window(datetime.now(timezone.utc))
         page = ArticlePage.model_validate(page_values)

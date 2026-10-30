@@ -76,6 +76,11 @@ export function decodeFilters(
   if (q && q.length > 256)
     throw new Error("Search allows up to 256 characters.");
   if (q) query.q = q;
+  if (params.has("cohort")) {
+    if (params.getAll("cohort").length !== 1)
+      throw new Error("Repeated cohort field.");
+    query.cohort = parseCohort(params.get("cohort")!);
+  }
   if (params.get("cursor")) query.cursor = params.get("cursor");
   return query;
 }
@@ -107,4 +112,71 @@ export function cohortIdentity(filters: ArticleQuery) {
       cohort[key] = Array.isArray(value) ? [...value].sort() : value;
   }
   return JSON.stringify(cohort);
+}
+
+// Exact chart cohorts use the same small typed vocabulary as the API.
+export function parseCohort(
+  value: string,
+): NonNullable<ArticleQuery["cohort"]> {
+  const fail = (): never => {
+    throw new Error("Choose a valid bounded analytical cohort.");
+  };
+  if (new TextEncoder().encode(value).length > 4096) fail();
+  let data: unknown;
+  try {
+    data = JSON.parse(value);
+  } catch {
+    return fail();
+  }
+  if (!Array.isArray(data) || data.length > 8) return fail();
+  const string = (v: unknown): v is string =>
+    typeof v === "string" && v.length > 0 && [...v].length <= 128;
+  for (const p of data) {
+    if (!p || typeof p !== "object" || Array.isArray(p)) fail();
+    let keys: string[];
+    if (p.kind === "labels") {
+      keys = ["kind", "field", "operator", "values", "include_null"];
+      if (
+        !["source", "category_label", "sentiment_label"].includes(p.field) ||
+        (p.operator !== undefined && !["in", "not_in"].includes(p.operator)) ||
+        (p.include_null !== undefined && typeof p.include_null !== "boolean") ||
+        (p.values !== undefined &&
+          (!Array.isArray(p.values) ||
+            p.values.length > 50 ||
+            !p.values.every(string)))
+      )
+        fail();
+    } else if (p.kind === "confidence") {
+      keys = ["kind", "field", "lower", "upper", "upper_inclusive", "missing"];
+      if (
+        !["sentiment_score", "category_score"].includes(p.field) ||
+        (p.upper_inclusive !== undefined &&
+          typeof p.upper_inclusive !== "boolean") ||
+        (p.missing !== undefined && typeof p.missing !== "boolean")
+      )
+        fail();
+      if (p.missing) {
+        if (p.lower != null || p.upper != null || p.upper_inclusive) fail();
+      } else if (
+        typeof p.lower !== "number" ||
+        typeof p.upper !== "number" ||
+        !Number.isFinite(p.lower) ||
+        !Number.isFinite(p.upper) ||
+        p.lower < 0 ||
+        p.upper > 1 ||
+        p.lower >= p.upper ||
+        (p.upper_inclusive && p.upper !== 1)
+      )
+        fail();
+    } else if (p.kind === "model_version") {
+      keys = ["kind", "model_kind", "version"];
+      if (
+        !["sentiment", "topic"].includes(p.model_kind) ||
+        !(p.version === null || string(p.version))
+      )
+        fail();
+    } else return fail();
+    if (Object.keys(p).some((k) => !keys.includes(k))) fail();
+  }
+  return data as NonNullable<ArticleQuery["cohort"]>;
 }
