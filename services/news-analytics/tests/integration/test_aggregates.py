@@ -287,6 +287,20 @@ async def test_bad_table_cohorts_are_typed_422(article_env,value):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("cohort", [
+    "[" * 1100 + "0" + "]" * 1100,
+    '{"x":' * 550 + "0" + "}" * 550,
+])
+async def test_deep_table_cohorts_are_sanitized_typed_422(article_env,cohort):
+    _,client,_,_,_=article_env
+    response=await client.get("/api/v1/articles",params={"cohort":cohort})
+    body=response.json()
+    assert response.status_code==422
+    assert body["type"]=="urn:news-analytics:problem:validation"
+    assert body["request_id"]
+    assert cohort not in response.text
+
+@pytest.mark.asyncio
 async def test_snapshot_remains_coherent_during_late_commit(article_env,monkeypatch):
     from app.queries import aggregates
     from app.models.articles import inference_results

@@ -44,7 +44,10 @@ async def parse_query(request: Request) -> QuerySpec:
         if "cohort" in values:
             if len(values["cohort"].encode("utf-8")) > 4096:
                 raise ValueError("Cohort exceeds byte limit")
-            values["cohort"] = json.loads(values["cohort"])
+            try:
+                values["cohort"] = json.loads(values["cohort"])
+            except RecursionError:
+                raise Problem(422, "validation", "Cohort JSON is too deeply nested") from None
         filters = ArticleFilters.model_validate(values)
         filters.window(datetime.now(timezone.utc))
         page = ArticlePage.model_validate(page_values)
