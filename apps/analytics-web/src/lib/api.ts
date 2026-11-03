@@ -1,5 +1,12 @@
 import type { components } from "./generated/api";
 type Schema = components["schemas"];
+export type AnalyticsQuery = Omit<Schema["AnalyticsQuery"], "filters"> & {
+  filters?: Partial<Schema["ArticleFilters"]>;
+};
+export type AnalyticsResponse = Schema["AnalyticsResponse"];
+export type AnalyticsPoint = Schema["AnalyticsPoint"];
+export type AnalyticsPeriod = Schema["AnalyticsPeriod"];
+export type AnalyticsCatalog = Schema["CatalogResponse"];
 export type Identity = Schema["IdentityResponse"];
 export type ArticleQuery = Partial<
   Schema["ArticleFilters"] & Schema["ArticlePage"]
@@ -100,6 +107,16 @@ export class ApiClient {
       });
     }
     return response.json() as Promise<T>;
+  }
+  analyticsCatalog(signal?: AbortSignal) {
+    return this.request<AnalyticsCatalog>("/analytics/catalog", { signal });
+  }
+  analyticsQuery(spec: AnalyticsQuery, signal?: AbortSignal) {
+    return this.request<AnalyticsResponse>("/analytics/query", {
+      method: "POST",
+      body: JSON.stringify(spec),
+      signal,
+    });
   }
   me(signal?: AbortSignal) {
     return this.request<Identity>("/me", { signal });

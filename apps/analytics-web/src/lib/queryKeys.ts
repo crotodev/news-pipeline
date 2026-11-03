@@ -1,5 +1,7 @@
-import type { ArticleQuery, OperationsQuery } from "./api";
+import type { ArticleQuery, OperationsQuery, AnalyticsQuery } from "./api";
 export const queryKeys = {
+  analyticsCatalog: ["analytics-catalog"] as const,
+  analytics: (spec: AnalyticsQuery) => ["analytics", spec] as const,
   identity: ["identity"] as const,
   operations: (kind: string, filters: OperationsQuery) =>
     ["operations", kind, filters] as const,

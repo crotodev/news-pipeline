@@ -1,0 +1,237 @@
+.insight-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 16px;
+}
+.insight-navigation [aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+.insight-context {
+  border-left: 3px solid var(--accent);
+  padding: 4px 20px 16px;
+  margin: 0 0 28px;
+  max-width: 100%;
+}
+.insight-context p {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.insight-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.insight-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  align-items: start;
+}
+.insight-panel {
+  min-width: 0;
+  max-width: 100%;
+  padding: 24px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--accent);
+}
+.insight-panel h2 {
+  font-size: 23px;
+  letter-spacing: -0.035em;
+}
+.insight-panel .section-heading {
+  gap: 12px;
+  align-items: baseline;
+}
+.insight-panel .mono {
+  font-size: 10px;
+  color: var(--muted);
+}
+.insight-observation,
+.insight-coverage,
+.insight-warning,
+.insight-versions {
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.insight-warning {
+  color: var(--accent);
+}
+.insight-refresh {
+  font-size: 11px;
+  float: right;
+  margin: 0 0 8px 10px;
+}
+.metric-card {
+  padding: 16px 0 20px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+  clear: both;
+}
+.metric-label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.definition-control {
+  font: 11px "IBM Plex Mono";
+  padding: 2px 6px;
+  border-radius: 50%;
+}
+.metric-definition {
+  position: absolute;
+  top: 30px;
+  left: 0;
+  z-index: 3;
+  max-width: 340px;
+  background: var(--ink);
+  color: var(--paper);
+  padding: 12px;
+  line-height: 1.6;
+  visibility: hidden;
+}
+.definition-control:hover + .metric-definition,
+.definition-control:focus + .metric-definition {
+  visibility: visible;
+}
+.metric-card strong {
+  display: block;
+  font-size: 42px;
+  letter-spacing: -0.06em;
+  font-weight: 500;
+  margin: 4px 0;
+}
+.metric-card small,
+.metric-comparison {
+  font-size: 11px;
+  color: var(--muted);
+}
+.metric-comparison {
+  margin: 12px 0 0;
+}
+.chart-description {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+.echart {
+  width: 100%;
+  min-width: 0;
+  height: 300px;
+}
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 11px;
+  line-height: 1.5;
+  margin: 12px 0;
+  color: var(--muted);
+}
+.chart-legend span:first-child {
+  color: var(--accent);
+}
+.chart-export {
+  font-size: 11px;
+  margin: 4px 0 18px;
+}
+.chart-data summary,
+.analytics-limits summary,
+.insight-context summary {
+  cursor: pointer;
+  font-size: 12px;
+  padding: 8px 0;
+  color: var(--muted);
+}
+.chart-table-scroll {
+  overflow: auto;
+  max-width: 100%;
+  max-height: 320px;
+  overscroll-behavior: contain;
+}
+.chart-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  text-align: left;
+}
+.chart-table th,
+.chart-table td {
+  padding: 12px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.chart-table thead {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+}
+.chart-table tbody th {
+  font-weight: 500;
+  min-width: 130px;
+  overflow-wrap: anywhere;
+  max-width: 260px;
+}
+.chart-table small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 6px;
+}
+.chart-table button {
+  white-space: nowrap;
+  padding: 6px;
+  font-size: 10px;
+}
+.active-filters {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 11px "IBM Plex Mono";
+  color: var(--muted);
+}
+.analytics-limits {
+  margin-top: 24px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.confidence-note {
+  max-width: 720px;
+  margin-bottom: 28px;
+  line-height: 1.7;
+}
+.confidence-note label {
+  max-width: 300px;
+}
+@media (max-width: 1100px) {
+  .insight-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .insight-panel {
+    padding: 16px;
+  }
+  .insight-context {
+    padding-left: 12px;
+  }
+  .insight-panel h2 {
+    font-size: 21px;
+  }
+  .echart {
+    height: 280px;
+  }
+}

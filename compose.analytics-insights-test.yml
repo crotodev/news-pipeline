@@ -1,0 +1,13 @@
+# Isolated authenticated Task16 browser harness; combine with compose.analytics-test.yml.
+services:
+  tests:
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      ANALYTICS_TRUSTED_ORIGINS: '["http://127.0.0.1:3000"]'
+      ANALYTICS_LOGIN_RATE_LIMIT: "100"
+    volumes:
+      - ./services/news-analytics/app:/workspace/services/news-analytics/app:ro
+      - ./apps/analytics-web/tests/e2e/serve_insights_api.py:/workspace/services/news-analytics/serve_insights_api.py:ro
+    networks: [analytics-test, insights-api]
+networks:
+  insights-api: {}

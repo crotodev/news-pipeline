@@ -8,7 +8,9 @@ import { OverviewPage } from "../features/overview/OverviewPage";
 import { StreamingPage } from "../features/streaming/StreamingPage";
 import { SourcesPage } from "../features/sources/SourcesPage";
 import { EventsPage } from "../features/events/EventsPage";
+import { ContentDashboard } from "../features/insights/ContentDashboard";
 const operationsPages = {
+  dashboards: <ContentDashboard />,
   overview: <OverviewPage />,
   streaming: <StreamingPage />,
   sources: <SourcesPage />,

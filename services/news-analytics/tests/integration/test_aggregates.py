@@ -451,3 +451,47 @@ async def test_fixed_utc_buckets_exact_under_fractional_dst_and_offsets(article_
     assert len(ids)==len(set(ids))==5
     catalog=(await client.get("/api/v1/analytics/catalog")).json()
     assert catalog["time_bucketing"]["day_seconds"]==86400
+
+@pytest.mark.asyncio
+async def test_parallel_dashboard_queries_release_auth_connection(database, monkeypatch):
+    """One full panel wave must not hold the entire pool while requesting second connections."""
+    import asyncio
+    import httpx
+    from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+    from app.config import Settings
+    from app.main import create_app
+    from app.api import analytics
+    url, options = database
+    engine = create_async_engine(url, connect_args=options, pool_size=3, max_overflow=0, pool_timeout=.25)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    settings = Settings(database_url=url, session_secret='test-session-secret-with-at-least-32-characters', trusted_origins=['http://testserver'])
+    app = create_app(settings)
+    app.state.engine, app.state.session_factory = engine, factory
+    try:
+        await add_user(factory, role='viewer')
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://testserver', headers={'Origin':'http://testserver'}) as client:
+            await login(client)
+            csrf = (await client.get('/api/v1/me')).json()['csrf_token']
+            headers = {'X-CSRF-Token':csrf}
+            # Sequential real queries succeed with the same pool and data.
+            for dimension in ['time','category','sentiment']:
+                assert (await client.post('/api/v1/analytics/query', json={'metric':'count','dimension':dimension}, headers=headers)).status_code == 200
+            original = analytics.query_analytics
+            entered = 0
+            ready = asyncio.Event()
+            async def panel_wave(session, spec, settings):
+                nonlocal entered
+                entered += 1
+                if entered == 3:
+                    ready.set()
+                await asyncio.wait_for(ready.wait(), 3)
+                return await original(session, spec, settings)
+            monkeypatch.setattr(analytics, 'query_analytics', panel_wave)
+            responses = await asyncio.wait_for(asyncio.gather(*[
+                client.post('/api/v1/analytics/query', json={'metric':'count','dimension':dimension}, headers=headers)
+                for dimension in ['time','category','sentiment']
+            ]), 5)
+            assert [response.status_code for response in responses] == [200,200,200]
+            assert all(response.json()['watermark_scope'] == 'database' for response in responses)
+    finally:
+        await engine.dispose()

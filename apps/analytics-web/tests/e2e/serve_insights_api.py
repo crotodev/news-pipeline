@@ -1,0 +1,47 @@
+"""Deterministic local rows through the real repository, auth API and PostgreSQL."""
+import asyncio
+import json
+from pathlib import Path
+from datetime import datetime, timedelta, timezone
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import async_sessionmaker
+from app.config import Settings
+from app.db import create_engine
+from app.auth.local import hash_password
+from app.models.access import users
+from app.models.articles import inference_results
+from app.repositories.articles import ArticleRepository
+from app.domain.normalization import Transport
+
+async def seed():
+    settings = Settings()
+    assert '@postgres:5432/analytics_test' in settings.database_url.get_secret_value()
+    engine = create_engine(settings)
+    async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+        await session.execute(users.insert().values(id='insights-reader', subject='local:insights-reader', email='analyst@example.test', password_hash=hash_password('local-insights-test-password'), role='viewer', disabled=False))
+        await session.commit()
+        repo = ArticleRepository(session)
+        base = json.loads(Path('/workspace/contracts/analytics/v1/enriched-valid.json').read_text())
+        sources = ['alpha'] * 4 + ['beta'] * 3 + ['Other'] + [f'source-{i:02}' for i in range(10)]
+        now = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=10)
+        for index, source in enumerate(sources + ['alpha']):
+            at = now - (timedelta(hours=25) if index == len(sources) else timedelta(seconds=index))
+            value = dict(base)
+            value.pop('_pipeline', None)
+            value.pop('url_hash', None)
+            value.update(url=f'https://example.test/insights/{index}', fingerprint=f'insights-{index}', title=f'Climate policy {index:02}', text='Local fixture body.', source=source, scraped_at=at.isoformat(), published_at=at.isoformat(), category_label=None if index % 5 == 0 else 'politics' if index % 2 else 'science', sentiment_score=[0,.5,1,None,.8][index % 5], sentiment_inferred_at=(at+timedelta(seconds=2)).isoformat(), category_inferred_at=(at+timedelta(seconds=2)).isoformat())
+            await repo.ingest(json.dumps(value).encode(), Transport('insights-browser', 'enriched', 0, index), received_at=at, origin='enriched')
+        # Explicit version provenance makes missing versus known model cohorts inspectable.
+        rows = (await session.execute(select(inference_results.c.id, inference_results.c.sentiment_score))).all()
+        for row in rows:
+            await session.execute(update(inference_results).where(inference_results.c.id == row.id).values(model_version_ids={'sentiment': None if row.sentiment_score is None else 'sentiment-v1' if row.sentiment_score < .5 else 'sentiment-v2', 'topic':'topic-v1'}))
+        await session.commit()
+    await engine.dispose()
+
+if __name__ == '__main__':
+    command.upgrade(Config('alembic.ini'), 'head')
+    asyncio.run(seed())
+    import uvicorn
+    uvicorn.run('app.main:create_app', factory=True, host='0.0.0.0', port=8000)

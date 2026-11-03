@@ -11,6 +11,7 @@
     "test:e2e": "playwright test",
     "api:generate": "node scripts/api-types.mjs",
     "api:check": "node scripts/api-types.mjs --check",
+    "test:e2e:insights": "playwright test --config playwright.insights.config.ts tests/e2e/cross-filter.spec.ts",
     "test:e2e:articles": "playwright test --config playwright.articles.config.ts tests/e2e/articles.spec.ts",
     "test:e2e:operations": "playwright test --config playwright.operations.config.ts tests/e2e/operations.spec.ts"
   },
@@ -20,6 +21,7 @@
     "@tanstack/react-query": "5.104.5",
     "@tanstack/react-table": "8.21.3",
     "@tanstack/react-virtual": "3.14.22",
+    "echarts": "6.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-router-dom": "7.18.4"
