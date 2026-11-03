@@ -14,7 +14,7 @@ import {
 } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import type { AnalyticsPoint, AnalyticsResponse } from "../../lib/api";
-import { ChartTable, pointLabel } from "./ChartTable";
+import { ChartTable, pointIdentity, pointLabels } from "./ChartTable";
 use([
   BarChart,
   LineChart,
@@ -78,7 +78,8 @@ export function Chart({
         ordered.sort(
           (a, b) => Date.parse(a.bucket_start!) - Date.parse(b.bucket_start!),
         );
-      const labels = [...new Set(ordered.map(pointLabel))];
+      const identities = [...new Set(ordered.map(pointIdentity))];
+      const labels = pointLabels(ordered);
       const option: EChartsCoreOption = {
         animation: !motion.matches,
         animationDuration: 250,
@@ -94,12 +95,12 @@ export function Chart({
         grid: { left: 48, right: 20, top: 46, bottom: 76, containLabel: true },
         xAxis: {
           type: "category",
-          data: labels,
+          data: identities.map((identity) => labels.get(identity)),
           axisLabel: {
             color: ink,
             width: 110,
             overflow: "truncate",
-            rotate: labels.length > 5 ? 30 : 0,
+            rotate: identities.length > 5 ? 30 : 0,
           },
         },
         yAxis: {
@@ -107,17 +108,29 @@ export function Chart({
           axisLabel: { color: ink },
           splitLine: { lineStyle: { color: ink, opacity: 0.12 } },
         },
-        series: data.periods.map((period) => ({
-          name:
-            period.period === "current" ? "Current period" : "Previous period",
-          type: data.spec.dimension === "time" ? "line" : "bar",
-          barMaxWidth: 44,
-          lineStyle: { type: period.period === "prior" ? "dashed" : "solid" },
-          data: labels.map((label) => {
-            const point = period.points.find((p) => pointLabel(p) === label);
-            return { value: point?.value ?? null, point };
-          }),
-        })),
+        series: data.periods.map((period) => {
+          const points = new Map(
+            period.points.map((point) => [pointIdentity(point), point]),
+          );
+          return {
+            name:
+              period.period === "current"
+                ? "Current period"
+                : "Previous period",
+            type: data.spec.dimension === "time" ? "line" : "bar",
+            barMaxWidth: 44,
+            lineStyle: { type: period.period === "prior" ? "dashed" : "solid" },
+            data: identities.map((identity) => {
+              const point = points.get(identity);
+              return {
+                id: identity,
+                name: labels.get(identity),
+                value: point?.value ?? null,
+                point,
+              };
+            }),
+          };
+        }),
       };
       instance.setOption(option, true);
     };

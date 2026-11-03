@@ -243,3 +243,239 @@ it("includes the selected metric field in exported definitions", () => {
     "field: sentiment_label",
   );
 });
+
+const collisionPoint = (
+  patch: Partial<import("../../lib/api").AnalyticsPoint>,
+): import("../../lib/api").AnalyticsPoint => ({
+  key: "Other",
+  value: 7,
+  state: "ok",
+  sample_count: 7,
+  eligible_count: 7,
+  is_other: false,
+  bin_upper_inclusive: false,
+  drilldown_supported: true,
+  drilldown: {
+    ...response.spec.filters!,
+    cohort: [
+      {
+        kind: "labels",
+        field: "source",
+        operator: "in",
+        values: ["literal"],
+        include_null: false,
+      },
+    ],
+  },
+  ...patch,
+});
+it.each([
+  [
+    "literal remainder label",
+    collisionPoint({ key: "Other (remainder)" }),
+    collisionPoint({
+      key: "Other",
+      is_other: true,
+      value: 3,
+      drilldown: {
+        ...response.spec.filters!,
+        cohort: [
+          {
+            kind: "labels",
+            field: "source",
+            operator: "not_in",
+            values: ["literal"],
+            include_null: true,
+          },
+        ],
+      },
+    }),
+  ],
+  [
+    "literal missing-label text",
+    collisionPoint({ key: "Unknown / missing label" }),
+    collisionPoint({
+      key: null,
+      value: 3,
+      drilldown: {
+        ...response.spec.filters!,
+        cohort: [
+          {
+            kind: "labels",
+            field: "source",
+            operator: "in",
+            values: [],
+            include_null: true,
+          },
+        ],
+      },
+    }),
+  ],
+  [
+    "known versus null model version",
+    collisionPoint({
+      key: "0–0.1",
+      model_version_ids: { sentiment: "unknown version" },
+    }),
+    collisionPoint({
+      key: "0–0.1",
+      value: 3,
+      model_version_ids: { sentiment: null },
+      drilldown: {
+        ...response.spec.filters!,
+        cohort: [
+          { kind: "model_version", model_kind: "sentiment", version: null },
+        ],
+      },
+    }),
+  ],
+] as const)(
+  "preserves both structural cohorts, original click payloads and period alignment: %s",
+  (_name, first, second) => {
+    const priorFirst = { ...first, value: 11 };
+    const priorSecond = { ...second, value: 13 };
+    const data: AnalyticsResponse = {
+      ...response,
+      periods: [
+        { ...response.periods[0], points: [first, second] },
+        {
+          ...response.periods[1],
+          state: "ok",
+          points: [priorSecond, priorFirst],
+        },
+      ],
+    };
+    const onSelect = vi.fn();
+    render(
+      <Chart
+        title="Collision"
+        definition="All rows"
+        data={data}
+        onSelect={onSelect}
+      />,
+    );
+    const option = mocks.setOption.mock.calls[0][0];
+    expect(
+      option.series[0].data.map((item: { value: number }) => item.value),
+    ).toEqual([7, 3]);
+    expect(
+      option.series[1].data.map((item: { value: number }) => item.value),
+    ).toEqual([11, 13]);
+    expect(new Set(option.xAxis.data).size).toBe(2);
+    expect(option.xAxis.data[0]).not.toBe(option.xAxis.data[1]);
+    const click = mocks.on.mock.calls.find(([event]) => event === "click")![1];
+    for (const point of [first, second, priorFirst, priorSecond]) {
+      const datum = option.series
+        .flatMap((series: { data: { point?: unknown }[] }) => series.data)
+        .find((item: { point?: unknown }) => item.point === point);
+      expect(datum).toBeDefined();
+      click({ data: datum });
+      expect(onSelect.mock.calls.at(-1)![0]).toBe(point);
+    }
+    const rows = screen
+      .getByRole("table", { name: "Collision data" })
+      .querySelectorAll("tbody tr");
+    expect(rows[0].querySelector("th")!.textContent).toBe(option.xAxis.data[0]);
+    expect(rows[1].querySelector("th")!.textContent).toBe(option.xAxis.data[1]);
+    expect(rows[2].querySelector("th")!.textContent).toBe(option.xAxis.data[1]);
+    expect(rows[3].querySelector("th")!.textContent).toBe(option.xAxis.data[0]);
+  },
+);
+it("keeps distinct returned UTC buckets and exact confidence bin edges even if displayed keys are equal", () => {
+  const points = [
+    collisionPoint({
+      key: "same",
+      bucket_start: "2026-10-01T00:00:00Z",
+      bucket_end: "2026-10-01T01:00:00Z",
+    }),
+    collisionPoint({
+      key: "same",
+      value: 3,
+      bucket_start: "2026-10-01T01:00:00Z",
+      bucket_end: "2026-10-01T02:00:00Z",
+    }),
+    collisionPoint({ key: "bin", bin_lower: 0, bin_upper: 0.5 }),
+    collisionPoint({
+      key: "bin",
+      value: 3,
+      bin_lower: 0.5,
+      bin_upper: 1,
+      bin_upper_inclusive: true,
+    }),
+  ];
+  const data = { ...response, periods: [{ ...response.periods[0], points }] };
+  render(
+    <Chart
+      title="Edges"
+      definition="All rows"
+      data={data}
+      onSelect={vi.fn()}
+    />,
+  );
+  expect(
+    mocks.setOption.mock.calls[0][0].series[0].data.map(
+      (item: { value: number }) => item.value,
+    ),
+  ).toEqual([7, 3, 7, 3]);
+});
+it("aligns model cohorts across metadata ordering without merging distinct versions", () => {
+  const current = collisionPoint({
+    key: "bin",
+    model_version_ids: { sentiment: "v1", topic: "v2" },
+  });
+  const prior = {
+    ...current,
+    value: 3,
+    model_version_ids: { topic: "v2", sentiment: "v1" },
+  };
+  render(
+    <Chart
+      title="Version alignment"
+      definition="All rows"
+      data={{
+        ...response,
+        periods: [
+          { ...response.periods[0], points: [current] },
+          { ...response.periods[1], points: [prior] },
+        ],
+      }}
+      onSelect={vi.fn()}
+    />,
+  );
+  const option = mocks.setOption.mock.calls[0][0];
+  expect(option.xAxis.data).toHaveLength(1);
+  expect(
+    option.series.map(
+      (series: { data: { value: number; point: unknown }[] }) =>
+        series.data[0].value,
+    ),
+  ).toEqual([7, 3]);
+  expect(option.series[0].data[0].point).toBe(current);
+  expect(option.series[1].data[0].point).toBe(prior);
+});
+it("keeps qualified collision labels distinct from literal labels imitating the qualifier", () => {
+  const literal = collisionPoint({ key: "Other (remainder)" }),
+    remainder = collisionPoint({ key: "Other", is_other: true, value: 3 });
+  const imitation = collisionPoint({
+    key: "Other (remainder) · remainder cohort",
+    value: 5,
+  });
+  render(
+    <Chart
+      title="Literal qualifier"
+      definition="All rows"
+      data={{
+        ...response,
+        periods: [
+          { ...response.periods[0], points: [literal, remainder, imitation] },
+        ],
+      }}
+      onSelect={vi.fn()}
+    />,
+  );
+  const option = mocks.setOption.mock.calls[0][0];
+  expect(new Set(option.xAxis.data).size).toBe(3);
+  expect(
+    option.series[0].data.map((item: { value: number }) => item.value),
+  ).toEqual([7, 3, 5]);
+});

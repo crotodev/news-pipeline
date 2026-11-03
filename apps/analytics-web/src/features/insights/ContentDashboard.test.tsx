@@ -144,3 +144,62 @@ it("exposes metric definitions, counts and comparison legend without confidence-
   ).toBeVisible();
   expect(screen.getByText(/8 observed.*8 eligible/)).toBeVisible();
 });
+it.each([
+  [
+    "literal missing label",
+    {
+      kind: "labels",
+      field: "source",
+      operator: "in",
+      values: ["Unknown / missing label"],
+      include_null: false,
+    },
+    {
+      kind: "labels",
+      field: "source",
+      operator: "in",
+      values: [],
+      include_null: true,
+    },
+  ],
+  [
+    "literal remainder label",
+    {
+      kind: "labels",
+      field: "source",
+      operator: "in",
+      values: ["Other (remainder)"],
+      include_null: false,
+    },
+    {
+      kind: "labels",
+      field: "source",
+      operator: "not_in",
+      values: ["Other (remainder)"],
+      include_null: true,
+    },
+  ],
+  [
+    "known placeholder version",
+    {
+      kind: "model_version",
+      model_kind: "sentiment",
+      version: "unknown version",
+    },
+    { kind: "model_version", model_kind: "sentiment", version: null },
+  ],
+])(
+  "transports each exact cohort despite colliding presentation: %s",
+  (_name, literal, missing) => {
+    for (const predicate of [literal, missing]) {
+      const selected = {
+        ...point,
+        drilldown: { ...point.drilldown, cohort: [predicate] },
+      } as import("../../lib/api").AnalyticsPoint;
+      const decoded = decodeFilters(
+        new URLSearchParams(drilldownSearch(selected, "")!),
+      );
+      expect(decoded.cohort).toEqual([predicate]);
+    }
+  },
+);
