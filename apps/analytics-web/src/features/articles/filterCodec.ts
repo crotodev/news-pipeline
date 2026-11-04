@@ -168,6 +168,22 @@ export function parseCohort(
         (p.upper_inclusive && p.upper !== 1)
       )
         fail();
+    } else if (p.kind === "quality_rule") {
+      keys = ["kind", "rule", "version"];
+      if (
+        p.version !== 1 ||
+        ![
+          "missing_publication",
+          "invalid_timestamp",
+          "invalid_confidence",
+          "partial_enrichment",
+          "cross_url_fingerprint",
+          "same_url_revisions",
+          "repeated_receipt",
+          "quarantined_receipt",
+        ].includes(p.rule)
+      )
+        fail();
     } else if (p.kind === "model_version") {
       keys = ["kind", "model_kind", "version"];
       if (

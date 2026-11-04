@@ -56,3 +56,36 @@ describe("exact analytical cohort URLs", () => {
     ).toThrow();
   });
 });
+
+it.each([
+  "missing_publication",
+  "invalid_timestamp",
+  "invalid_confidence",
+  "partial_enrichment",
+  "cross_url_fingerprint",
+  "same_url_revisions",
+  "repeated_receipt",
+  "quarantined_receipt",
+])("roundtrips versioned quality rule %s", (rule) => {
+  const cohort = [{ kind: "quality_rule", rule, version: 1 }];
+  const decoded = decodeFilters(
+    new URLSearchParams({ cohort: JSON.stringify(cohort) }),
+  );
+  expect(decoded.cohort).toEqual(cohort);
+  expect(articleParams(decoded).get("cohort")).toBe(JSON.stringify(cohort));
+});
+it.each([
+  { rule: "unknown", version: 1 },
+  { rule: "missing_publication", version: 2 },
+  { rule: "missing_publication", version: "1" },
+  { rule: "missing_publication", version: true },
+  { rule: "missing_publication", version: 1, sql: "true" },
+])("rejects invalid quality predicate %j", (p) => {
+  expect(() =>
+    decodeFilters(
+      new URLSearchParams({
+        cohort: JSON.stringify([{ kind: "quality_rule", ...p }]),
+      }),
+    ),
+  ).toThrow();
+});

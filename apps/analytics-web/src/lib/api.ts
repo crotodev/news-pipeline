@@ -12,6 +12,13 @@ export type ArticleQuery = Partial<
   Schema["ArticleFilters"] & Schema["ArticlePage"]
 >;
 export type ArticleList = Schema["ArticleListResponse"];
+export type QualityResponse = Schema["QualityResponse"];
+export type ReviewSample = Omit<Schema["ReviewSample"], "filters"> & {
+  filters: ArticleQuery;
+};
+export type ReviewWrite = Omit<Schema["ReviewWrite"], "sample"> & {
+  sample: ReviewSample;
+};
 export type ArticleDetail = Schema["ArticleDetailResponse"];
 export type Problem = Schema["ProblemBody"];
 export type OperationsQuery = Partial<Schema["OperationsFilters"]>;
@@ -107,6 +114,30 @@ export class ApiClient {
       });
     }
     return response.json() as Promise<T>;
+  }
+  quality(filters: ArticleQuery, signal?: AbortSignal) {
+    return this.request<QualityResponse>("/quality?" + articleParams(filters), {
+      signal,
+    });
+  }
+  quarantine(id: string, signal?: AbortSignal) {
+    return this.request<Schema["QuarantineResponse"]>(
+      "/quality/quarantine/" + encodeURIComponent(id),
+      { signal },
+    );
+  }
+  reviews(revisionId: string, signal?: AbortSignal) {
+    return this.request<Schema["ReviewHistoryResponse"]>(
+      "/reviews?" + new URLSearchParams({ revision_id: revisionId }),
+      { signal },
+    );
+  }
+  saveReview(spec: ReviewWrite, signal?: AbortSignal) {
+    return this.request<Schema["ReviewResponse"]>("/reviews", {
+      method: "POST",
+      body: JSON.stringify(spec),
+      signal,
+    });
   }
   analyticsCatalog(signal?: AbortSignal) {
     return this.request<AnalyticsCatalog>("/analytics/catalog", { signal });

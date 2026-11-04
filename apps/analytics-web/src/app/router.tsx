@@ -9,7 +9,9 @@ import { StreamingPage } from "../features/streaming/StreamingPage";
 import { SourcesPage } from "../features/sources/SourcesPage";
 import { EventsPage } from "../features/events/EventsPage";
 import { ContentDashboard } from "../features/insights/ContentDashboard";
+import { QualityPage } from "../features/quality/QualityPage";
 const operationsPages = {
+  quality: <QualityPage />,
   dashboards: <ContentDashboard />,
   overview: <OverviewPage />,
   streaming: <StreamingPage />,

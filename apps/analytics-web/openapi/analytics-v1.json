@@ -1023,7 +1023,8 @@
                 "mapping": {
                   "confidence": "#/components/schemas/ConfidenceCohort",
                   "labels": "#/components/schemas/LabelCohort",
-                  "model_version": "#/components/schemas/ModelVersionCohort"
+                  "model_version": "#/components/schemas/ModelVersionCohort",
+                  "quality_rule": "#/components/schemas/QualityRuleCohort"
                 },
                 "propertyName": "kind"
               },
@@ -1036,6 +1037,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/ModelVersionCohort"
+                },
+                {
+                  "$ref": "#/components/schemas/QualityRuleCohort"
                 }
               ]
             },
@@ -3041,6 +3045,523 @@
         "title": "ProblemBody",
         "type": "object"
       },
+      "QualityFinding": {
+        "properties": {
+          "drilldown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArticleFilters"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "eligible_count": {
+            "title": "Eligible Count",
+            "type": "integer"
+          },
+          "eligible_scope": {
+            "title": "Eligible Scope",
+            "type": "string"
+          },
+          "evidence_scope": {
+            "enum": [
+              "selected_row",
+              "retained_history"
+            ],
+            "title": "Evidence Scope",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "rule": {
+            "enum": [
+              "missing_publication",
+              "invalid_timestamp",
+              "invalid_confidence",
+              "partial_enrichment",
+              "cross_url_fingerprint",
+              "same_url_revisions",
+              "repeated_receipt",
+              "quarantined_receipt"
+            ],
+            "title": "Rule",
+            "type": "string"
+          },
+          "sample_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Count"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rule",
+          "title",
+          "state",
+          "sample_count",
+          "eligible_count",
+          "evidence_scope",
+          "eligible_scope",
+          "drilldown"
+        ],
+        "title": "QualityFinding",
+        "type": "object"
+      },
+      "QualityResponse": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/DatasetCoverage"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/ArticleFilters"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/QualityFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "rule_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Rule Version",
+            "type": "integer"
+          },
+          "sample_count": {
+            "title": "Sample Count",
+            "type": "integer"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/QualitySource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "sources_truncated": {
+            "title": "Sources Truncated",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "watermark": {
+            "title": "Watermark",
+            "type": "string"
+          },
+          "watermark_scope": {
+            "const": "database",
+            "title": "Watermark Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "as_of",
+          "observed_at",
+          "coverage",
+          "warnings",
+          "watermark",
+          "watermark_scope",
+          "filters",
+          "sample_count",
+          "findings",
+          "sources",
+          "sources_truncated"
+        ],
+        "title": "QualityResponse",
+        "type": "object"
+      },
+      "QualityRuleCohort": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "quality_rule",
+            "title": "Kind",
+            "type": "string"
+          },
+          "rule": {
+            "enum": [
+              "missing_publication",
+              "invalid_timestamp",
+              "invalid_confidence",
+              "partial_enrichment",
+              "cross_url_fingerprint",
+              "same_url_revisions",
+              "repeated_receipt",
+              "quarantined_receipt"
+            ],
+            "title": "Rule",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "rule",
+          "version"
+        ],
+        "title": "QualityRuleCohort",
+        "type": "object"
+      },
+      "QualitySource": {
+        "properties": {
+          "flagged_count": {
+            "title": "Flagged Count",
+            "type": "integer"
+          },
+          "sample_count": {
+            "title": "Sample Count",
+            "type": "integer"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "source",
+          "sample_count",
+          "flagged_count"
+        ],
+        "title": "QualitySource",
+        "type": "object"
+      },
+      "QuarantineItem": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "payload_hash": {
+            "title": "Payload Hash",
+            "type": "string"
+          },
+          "preview": {
+            "title": "Preview",
+            "type": "string"
+          },
+          "preview_policy": {
+            "const": "structure_only_v1",
+            "default": "structure_only_v1",
+            "title": "Preview Policy",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "retry_status": {
+            "title": "Retry Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason",
+          "payload_hash",
+          "preview",
+          "retry_status"
+        ],
+        "title": "QuarantineItem",
+        "type": "object"
+      },
+      "QuarantineResponse": {
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/QuarantineItem"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "item"
+        ],
+        "title": "QuarantineResponse",
+        "type": "object"
+      },
+      "ReviewHistoryResponse": {
+        "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "history_truncated": {
+            "title": "History Truncated",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "items",
+          "history",
+          "history_truncated"
+        ],
+        "title": "ReviewHistoryResponse",
+        "type": "object"
+      },
+      "ReviewItem": {
+        "properties": {
+          "dimension": {
+            "title": "Dimension",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "model_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version Id"
+          },
+          "reviewed_at": {
+            "format": "date-time",
+            "title": "Reviewed At",
+            "type": "string"
+          },
+          "reviewer_id": {
+            "title": "Reviewer Id",
+            "type": "string"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "sample_provenance": {
+            "additionalProperties": true,
+            "title": "Sample Provenance",
+            "type": "object"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "revision_id",
+          "model_version_id",
+          "reviewer_id",
+          "dimension",
+          "label",
+          "reviewed_at",
+          "version",
+          "sample_provenance"
+        ],
+        "title": "ReviewItem",
+        "type": "object"
+      },
+      "ReviewResponse": {
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/ReviewItem"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "item"
+        ],
+        "title": "ReviewResponse",
+        "type": "object"
+      },
+      "ReviewSample": {
+        "additionalProperties": false,
+        "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/ArticleFilters"
+          },
+          "rule_version": {
+            "const": 1,
+            "title": "Rule Version",
+            "type": "integer"
+          },
+          "watermark": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Watermark",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filters",
+          "watermark",
+          "rule_version"
+        ],
+        "title": "ReviewSample",
+        "type": "object"
+      },
+      "ReviewWrite": {
+        "additionalProperties": false,
+        "properties": {
+          "article_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Article Id",
+            "type": "string"
+          },
+          "dimension": {
+            "enum": [
+              "sentiment",
+              "category"
+            ],
+            "title": "Dimension",
+            "type": "string"
+          },
+          "expected_version": {
+            "maximum": 2147483646.0,
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "label": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "model_version_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version Id"
+          },
+          "review_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Id"
+          },
+          "sample": {
+            "$ref": "#/components/schemas/ReviewSample"
+          }
+        },
+        "required": [
+          "article_id",
+          "dimension",
+          "label",
+          "expected_version",
+          "sample"
+        ],
+        "title": "ReviewWrite",
+        "type": "object"
+      },
       "RunDetail": {
         "properties": {
           "as_of": {
@@ -3928,6 +4449,140 @@
           }
         },
         "summary": "Overview"
+      }
+    },
+    "/api/v1/quality": {
+      "get": {
+        "operationId": "quality_api_v1_quality_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Quality"
+      }
+    },
+    "/api/v1/quality/quarantine/{id}": {
+      "get": {
+        "operationId": "quarantine_api_v1_quality_quarantine__id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuarantineResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Quarantine"
+      }
+    },
+    "/api/v1/reviews": {
+      "get": {
+        "operationId": "history_api_v1_reviews_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "revision_id",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Revision Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewHistoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "History"
+      },
+      "post": {
+        "operationId": "write_api_v1_reviews_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Write"
       }
     },
     "/api/v1/runs/{id}": {

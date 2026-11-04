@@ -237,6 +237,13 @@ def filtered_rows(filters: ArticleFilters, window):
             column = rows.c[cohort.field]
             predicates.append(column.is_(None) if cohort.missing else and_(
                 column >= cohort.lower, column <= cohort.upper if cohort.upper_inclusive else column < cohort.upper))
+        elif cohort.kind == "quality_rule":
+            from app.domain.quality import quality_predicate
+            from app.api.problems import Problem
+            try:
+                predicates.append(quality_predicate(rows, cohort.rule, filters.grain, cohort.version))
+            except ValueError:
+                raise Problem(422, "quality_grain", "Quality rule is unavailable for the selected grain") from None
         else:
             column = rows.c.model_version_ids[cohort.model_kind].as_string()
             predicates.append(column.is_(None) if cohort.version is None else column == cohort.version)

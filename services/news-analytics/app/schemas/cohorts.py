@@ -1,4 +1,5 @@
 """Strict typed exact cohorts shared by table and analytics."""
+
 import json
 from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -48,13 +49,49 @@ class ModelVersionCohort(BaseModel):
     version: str | None = Field(max_length=128, min_length=1)
 
 
-CohortPredicate = Annotated[LabelCohort | ConfidenceCohort | ModelVersionCohort, Field(discriminator="kind")]
+QualityRuleId = Literal[
+    "missing_publication",
+    "invalid_timestamp",
+    "invalid_confidence",
+    "partial_enrichment",
+    "cross_url_fingerprint",
+    "same_url_revisions",
+    "repeated_receipt",
+    "quarantined_receipt",
+]
+
+
+class QualityRuleCohort(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    kind: Literal["quality_rule"]
+    rule: QualityRuleId
+    version: Literal[1]
+
+    @field_validator("version", mode="before")
+    @classmethod
+    def strict_version(cls, value):
+        if type(value) is not int:
+            raise ValueError("Rule version must be an integer")
+        return value
+
+
+CohortPredicate = Annotated[
+    LabelCohort | ConfidenceCohort | ModelVersionCohort | QualityRuleCohort,
+    Field(discriminator="kind"),
+]
 
 
 def validate_cohort_size(values):
     if not isinstance(values, list):
         raise ValueError("Cohort must be a predicate list")
     payload = [v.model_dump() if isinstance(v, BaseModel) else v for v in values]
-    if len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > 4096:
+    if (
+        len(
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode(
+                "utf-8"
+            )
+        )
+        > 4096
+    ):
         raise ValueError("Cohort exceeds 4096 UTF8 bytes")
     return values

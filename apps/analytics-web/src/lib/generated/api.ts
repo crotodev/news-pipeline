@@ -237,6 +237,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Quality */
+        get: operations["quality_api_v1_quality_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quality/quarantine/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Quarantine */
+        get: operations["quarantine_api_v1_quality_quarantine__id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** History */
+        get: operations["history_api_v1_reviews_get"];
+        put?: never;
+        /** Write */
+        post: operations["write_api_v1_reviews_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{id}": {
         parameters: {
             query?: never;
@@ -674,7 +726,7 @@ export interface components {
              */
             category_score_min: number | null;
             /** Cohort */
-            cohort?: (components["schemas"]["LabelCohort"] | components["schemas"]["ConfidenceCohort"] | components["schemas"]["ModelVersionCohort"])[];
+            cohort?: (components["schemas"]["LabelCohort"] | components["schemas"]["ConfidenceCohort"] | components["schemas"]["ModelVersionCohort"] | components["schemas"]["QualityRuleCohort"])[];
             /**
              * From
              * @default null
@@ -1395,6 +1447,203 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** QualityFinding */
+        QualityFinding: {
+            drilldown: components["schemas"]["ArticleFilters"] | null;
+            /** Eligible Count */
+            eligible_count: number;
+            /** Eligible Scope */
+            eligible_scope: string;
+            /**
+             * Evidence Scope
+             * @enum {string}
+             */
+            evidence_scope: "selected_row" | "retained_history";
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Rule
+             * @enum {string}
+             */
+            rule: "missing_publication" | "invalid_timestamp" | "invalid_confidence" | "partial_enrichment" | "cross_url_fingerprint" | "same_url_revisions" | "repeated_receipt" | "quarantined_receipt";
+            /** Sample Count */
+            sample_count: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "unavailable";
+            /** Title */
+            title: string;
+            /**
+             * Version
+             * @default 1
+             * @constant
+             */
+            version: 1;
+        };
+        /** QualityResponse */
+        QualityResponse: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            coverage: components["schemas"]["DatasetCoverage"];
+            filters: components["schemas"]["ArticleFilters"];
+            /** Findings */
+            findings: components["schemas"]["QualityFinding"][];
+            /** Observed At */
+            observed_at: string | null;
+            /** Request Id */
+            request_id: string;
+            /**
+             * Rule Version
+             * @default 1
+             * @constant
+             */
+            rule_version: 1;
+            /** Sample Count */
+            sample_count: number;
+            /** Sources */
+            sources: components["schemas"]["QualitySource"][];
+            /** Sources Truncated */
+            sources_truncated: boolean;
+            /** Warnings */
+            warnings: string[];
+            /** Watermark */
+            watermark: string;
+            /**
+             * Watermark Scope
+             * @constant
+             */
+            watermark_scope: "database";
+        };
+        /** QualityRuleCohort */
+        QualityRuleCohort: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "quality_rule";
+            /**
+             * Rule
+             * @enum {string}
+             */
+            rule: "missing_publication" | "invalid_timestamp" | "invalid_confidence" | "partial_enrichment" | "cross_url_fingerprint" | "same_url_revisions" | "repeated_receipt" | "quarantined_receipt";
+            /**
+             * Version
+             * @constant
+             */
+            version: 1;
+        };
+        /** QualitySource */
+        QualitySource: {
+            /** Flagged Count */
+            flagged_count: number;
+            /** Sample Count */
+            sample_count: number;
+            /** Source */
+            source: string | null;
+        };
+        /** QuarantineItem */
+        QuarantineItem: {
+            /** Id */
+            id: string;
+            /** Payload Hash */
+            payload_hash: string;
+            /** Preview */
+            preview: string;
+            /**
+             * Preview Policy
+             * @default structure_only_v1
+             * @constant
+             */
+            preview_policy: "structure_only_v1";
+            /** Reason */
+            reason: string;
+            /** Retry Status */
+            retry_status: string;
+        };
+        /** QuarantineResponse */
+        QuarantineResponse: {
+            item: components["schemas"]["QuarantineItem"];
+            /** Request Id */
+            request_id: string;
+        };
+        /** ReviewHistoryResponse */
+        ReviewHistoryResponse: {
+            /** History */
+            history: components["schemas"]["ReviewItem"][];
+            /** History Truncated */
+            history_truncated: boolean;
+            /** Items */
+            items: components["schemas"]["ReviewItem"][];
+            /** Request Id */
+            request_id: string;
+        };
+        /** ReviewItem */
+        ReviewItem: {
+            /** Dimension */
+            dimension: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Model Version Id */
+            model_version_id: string | null;
+            /**
+             * Reviewed At
+             * Format: date-time
+             */
+            reviewed_at: string;
+            /** Reviewer Id */
+            reviewer_id: string;
+            /** Revision Id */
+            revision_id: string;
+            /** Sample Provenance */
+            sample_provenance: {
+                [key: string]: unknown;
+            };
+            /** Version */
+            version: number;
+        };
+        /** ReviewResponse */
+        ReviewResponse: {
+            item: components["schemas"]["ReviewItem"];
+            /** Request Id */
+            request_id: string;
+        };
+        /** ReviewSample */
+        ReviewSample: {
+            filters: components["schemas"]["ArticleFilters"];
+            /**
+             * Rule Version
+             * @constant
+             */
+            rule_version: 1;
+            /** Watermark */
+            watermark: string;
+        };
+        /** ReviewWrite */
+        ReviewWrite: {
+            /** Article Id */
+            article_id: string;
+            /**
+             * Dimension
+             * @enum {string}
+             */
+            dimension: "sentiment" | "category";
+            /** Expected Version */
+            expected_version: number;
+            /** Label */
+            label: string;
+            /** Model Version Id */
+            model_version_id?: string | null;
+            /** Review Id */
+            review_id?: string | null;
+            sample: components["schemas"]["ReviewSample"];
+        };
         /** RunDetail */
         RunDetail: {
             /**
@@ -1928,6 +2177,121 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OverviewView"];
+                };
+            };
+        };
+    };
+    quality_api_v1_quality_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityResponse"];
+                };
+            };
+        };
+    };
+    quarantine_api_v1_quality_quarantine__id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuarantineResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_api_v1_reviews_get: {
+        parameters: {
+            query: {
+                revision_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewHistoryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    write_api_v1_reviews_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
