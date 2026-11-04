@@ -3354,6 +3354,60 @@
         "title": "QuarantineResponse",
         "type": "object"
       },
+      "ReviewEvidence": {
+        "additionalProperties": false,
+        "description": "Required exact context returned by the displayed article detail.",
+        "properties": {
+          "model_version_ids": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "maxProperties": 20,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version Ids"
+          },
+          "result_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Id"
+          },
+          "revision_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision_id",
+          "result_id",
+          "model_version_ids"
+        ],
+        "title": "ReviewEvidence",
+        "type": "object"
+      },
       "ReviewHistoryResponse": {
         "properties": {
           "history": {
@@ -3510,6 +3564,9 @@
             "title": "Dimension",
             "type": "string"
           },
+          "expected_evidence": {
+            "$ref": "#/components/schemas/ReviewEvidence"
+          },
           "expected_version": {
             "maximum": 2147483646.0,
             "minimum": 0.0,
@@ -3557,7 +3614,8 @@
           "dimension",
           "label",
           "expected_version",
-          "sample"
+          "sample",
+          "expected_evidence"
         ],
         "title": "ReviewWrite",
         "type": "object"
@@ -4570,6 +4628,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {

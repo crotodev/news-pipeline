@@ -162,6 +162,11 @@ it("submits exact sample context and CSRF via ApiClient", async () => {
   expect(JSON.parse(String(m?.[1]?.body))).toMatchObject({
     article_id: "revision:rev",
     expected_version: 0,
+    expected_evidence: {
+      revision_id: item.revision_id,
+      result_id: item.result_id,
+      model_version_ids: item.model_version_ids,
+    },
     label: "negative",
     sample: { filters, rule_version: 1 },
   });

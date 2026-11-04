@@ -1571,6 +1571,20 @@ export interface components {
             /** Request Id */
             request_id: string;
         };
+        /**
+         * ReviewEvidence
+         * @description Required exact context returned by the displayed article detail.
+         */
+        ReviewEvidence: {
+            /** Model Version Ids */
+            model_version_ids: {
+                [key: string]: string | null;
+            } | null;
+            /** Result Id */
+            result_id: string | null;
+            /** Revision Id */
+            revision_id: string;
+        };
         /** ReviewHistoryResponse */
         ReviewHistoryResponse: {
             /** History */
@@ -1634,6 +1648,7 @@ export interface components {
              * @enum {string}
              */
             dimension: "sentiment" | "category";
+            expected_evidence: components["schemas"]["ReviewEvidence"];
             /** Expected Version */
             expected_version: number;
             /** Label */
@@ -2283,6 +2298,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReviewResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
                 };
             };
             /** @description Validation Error */

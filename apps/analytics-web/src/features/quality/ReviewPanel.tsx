@@ -28,13 +28,36 @@ export function ReviewPanel({
     queryFn: ({ signal }) => api.article(articleId, signal),
     enabled: !!identity,
   });
-  const revision = revisionId || detail.data?.item.revision_id;
+  const revision = detail.data?.item.revision_id || revisionId;
   const history = useQuery({
     queryKey: queryKeys.reviews(revision || ""),
     queryFn: ({ signal }) => api.reviews(revision!, signal),
     enabled: !!revision && !!identity,
   });
-  const current = history.data?.items.find((x) => x.dimension === dimension);
+  const modelKind = dimension === "category" ? "topic" : "sentiment";
+  const displayed = detail.data?.item;
+  const displayedModel = displayed?.model_version_ids?.[modelKind] ?? null;
+  const current = displayed
+    ? history.data?.items.find((x) => {
+        const versions = x.sample_provenance.model_version_ids;
+        const legacyModel =
+          versions && typeof versions === "object" && !Array.isArray(versions)
+            ? (versions as Record<string, unknown>)[modelKind]
+            : null;
+        const actualModel =
+          x.model_version_id ??
+          (typeof legacyModel === "string" ? legacyModel : null);
+        return x.dimension === dimension && actualModel === displayedModel;
+      })
+    : undefined;
+  const evidenceIdentity = JSON.stringify([
+    displayed?.revision_id,
+    displayed?.result_id,
+    displayed?.model_version_ids,
+  ]);
+  useEffect(() => {
+    setLabel("");
+  }, [evidenceIdentity]);
   useEffect(() => {
     setLabel("");
     setMessage("");
@@ -43,12 +66,18 @@ export function ReviewPanel({
   const allowed = identity?.permissions.includes("analyze");
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (!displayed?.revision_id) return;
     setSaving(true);
     setError("");
     setMessage("");
     try {
       const result = await api.saveReview({
         article_id: articleId,
+        expected_evidence: {
+          revision_id: displayed.revision_id,
+          result_id: displayed.result_id,
+          model_version_ids: displayed.model_version_ids,
+        },
         dimension,
         label,
         model_version_id: current?.model_version_id || null,
@@ -59,12 +88,36 @@ export function ReviewPanel({
       setMessage(`Saved version ${result.item.version}`);
       await cache.invalidateQueries({ queryKey: queryKeys.reviews(revision!) });
     } catch (e) {
-      setError(
-        e instanceof ApiProblem && e.problem.status === 409
-          ? "Review changed. Current history has been reloaded; check it before saving again."
-          : (e as Error).message,
-      );
-      await history.refetch();
+      if (
+        e instanceof ApiProblem &&
+        e.problem.type === "urn:news-analytics:problem:review_evidence_changed"
+      ) {
+        setLabel("");
+        setError(
+          "Article evidence changed. Read the reloaded evidence and enter a new label.",
+        );
+        try {
+          const fresh = await detail.refetch({ throwOnError: true });
+          const freshRevision = fresh.data?.item.revision_id;
+          if (freshRevision)
+            await cache.fetchQuery({
+              queryKey: queryKeys.reviews(freshRevision),
+              queryFn: ({ signal }) => api.reviews(freshRevision, signal),
+              staleTime: 0,
+            });
+        } catch {
+          setError(
+            "Article evidence changed. Could not reload evidence and history; retry loading before entering a new label.",
+          );
+        }
+      } else {
+        setError(
+          e instanceof ApiProblem && e.problem.status === 409
+            ? "Review changed. Current history has been reloaded; check it before saving again."
+            : (e as Error).message,
+        );
+        await history.refetch();
+      }
     } finally {
       setSaving(false);
     }

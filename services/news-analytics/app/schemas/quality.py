@@ -63,6 +63,15 @@ class ReviewSample(BaseModel):
         return v
 
 
+class ReviewEvidence(BaseModel):
+    """Required exact context returned by the displayed article detail."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    revision_id: str = Field(min_length=1, max_length=128)
+    result_id: str | None = Field(min_length=1, max_length=128)
+    model_version_ids: dict[str, str | None] | None = Field(max_length=20)
+
+
 class ReviewWrite(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     article_id: str = Field(min_length=1, max_length=256)
@@ -72,6 +81,7 @@ class ReviewWrite(BaseModel):
     model_version_id: str | None = Field(default=None, min_length=1, max_length=128)
     expected_version: int = Field(ge=0, le=2_147_483_646)
     sample: ReviewSample
+    expected_evidence: ReviewEvidence
 
     @field_validator("label")
     @classmethod

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import APIRouter, Depends, Request, Query
 from sqlalchemy import select, update, insert
-from app.api.problems import Problem
+from app.api.problems import Problem, ProblemBody
 from app.auth.permissions import require_permission, Principal
 from app.db import get_session
 from app.models.operations import review_labels, review_label_history, model_versions
@@ -61,7 +61,7 @@ async def history(
     }
 
 
-@router.post("", response_model=ReviewResponse)
+@router.post("", response_model=ReviewResponse, responses={409: {"model": ProblemBody}})
 async def write(
     spec: ReviewWrite,
     request: Request,
@@ -95,6 +95,17 @@ async def write(
     if row is None or row["revision_id"] is None:
         raise Problem(
             404, "review_article", "Article is unavailable in the selected sample"
+        )
+    expected = spec.expected_evidence
+    if (
+        row["revision_id"] != expected.revision_id
+        or row["result_id"] != expected.result_id
+        or row["model_version_ids"] != expected.model_version_ids
+    ):
+        raise Problem(
+            409,
+            "review_evidence_changed",
+            "Displayed article or prediction changed; reload evidence before labeling",
         )
     model_kind = "topic" if spec.dimension == "category" else "sentiment"
     versions = row["model_version_ids"] or {}
@@ -135,6 +146,8 @@ async def write(
         "selection_policy": "client_selected_no_probability_claim",
         "filter_membership": "verified_at_review_time",
         "watermark_status": "client_reported_not_verified",
+        "displayed_evidence": expected.model_dump(),
+        "displayed_evidence_status": "matched_at_review_time",
     }
     current = None
     if spec.review_id:
@@ -153,6 +166,13 @@ async def write(
             current["revision_id"] != row["revision_id"]
             or current["dimension"] != spec.dimension
             or current["model_version_id"] != selected_model
+            or (
+                current["model_version_id"]
+                or (current["sample_provenance"].get("model_version_ids") or {}).get(
+                    model_kind
+                )
+            )
+            != actual_model
         ):
             raise Problem(
                 422, "review_context", "Review identity and model context cannot change"
