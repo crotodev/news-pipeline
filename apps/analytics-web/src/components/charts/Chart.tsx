@@ -53,11 +53,15 @@ export function Chart({
   definition,
   data,
   onSelect,
+  presentation,
+  showTable = true,
 }: {
   title: string;
   definition: string;
   data: AnalyticsResponse;
   onSelect: (point: AnalyticsPoint) => void;
+  presentation?: "bar" | "line";
+  showTable?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null),
     chart = useRef<EChartsType | null>(null),
@@ -117,7 +121,8 @@ export function Chart({
               period.period === "current"
                 ? "Current period"
                 : "Previous period",
-            type: data.spec.dimension === "time" ? "line" : "bar",
+            type:
+              presentation ?? (data.spec.dimension === "time" ? "line" : "bar"),
             barMaxWidth: 44,
             lineStyle: { type: period.period === "prior" ? "dashed" : "solid" },
             data: identities.map((identity) => {
@@ -157,7 +162,7 @@ export function Chart({
       instance.dispose();
       chart.current = null;
     };
-  }, [data, title, definition, onSelect]);
+  }, [data, title, definition, onSelect, presentation]);
   async function download() {
     try {
       setExportError("");
@@ -225,7 +230,7 @@ export function Chart({
         Export {title} image
       </button>
       {exportError && <p role="alert">{exportError}</p>}
-      <details className="chart-data" open>
+      <details className="chart-data" open={showTable}>
         <summary>{title} data & keyboard selections</summary>
         <ChartTable title={title} periods={data.periods} onSelect={onSelect} />
       </details>

@@ -479,3 +479,55 @@ it("keeps qualified collision labels distinct from literal labels imitating the 
     option.series[0].data.map((item: { value: number }) => item.value),
   ).toEqual([7, 3, 5]);
 });
+it("honors composer presentation and collapsed tables while retaining exact cohort actions", async () => {
+  const userEvent = (await import("@testing-library/user-event")).default;
+  const point = {
+    key: "Other",
+    value: null,
+    state: "insufficient_data" as const,
+    sample_count: 0,
+    eligible_count: 0,
+    is_other: true,
+    bin_upper_inclusive: false,
+    drilldown_supported: true,
+    drilldown: {
+      ...response.spec.filters!,
+      cohort: [
+        {
+          kind: "labels" as const,
+          field: "source" as const,
+          operator: "not_in" as const,
+          values: ["Other"],
+          include_null: true,
+        },
+      ],
+    },
+  };
+  const data = {
+    ...response,
+    spec: { ...response.spec, dimension: "time" as const },
+    periods: [{ ...response.periods[0], points: [point] }],
+  };
+  const select = vi.fn();
+  render(
+    <Chart
+      title="Composer"
+      definition="All filtered rows"
+      data={data}
+      presentation="bar"
+      showTable={false}
+      onSelect={select}
+    />,
+  );
+  expect(mocks.setOption.mock.calls[0][0].series[0].type).toBe("bar");
+  const summary = screen.getByText("Composer data & keyboard selections");
+  expect(summary.parentElement).not.toHaveAttribute("open");
+  await userEvent.click(summary);
+  const action = screen.getByRole("button", {
+    name: "Open articles: Other (remainder), current",
+  });
+  action.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(select).toHaveBeenCalledWith(point);
+  expect(data.spec.filters?.cohort).toEqual([]);
+});
