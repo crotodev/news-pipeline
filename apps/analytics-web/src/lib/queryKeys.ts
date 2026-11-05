@@ -1,9 +1,10 @@
 import type { ArticleQuery, OperationsQuery, AnalyticsQuery } from "./api";
 export const queryKeys = {
-  savedViews: (offset = 0) => ["workspace-views", offset] as const,
+  savedViews: (cursor: string | null = null) =>
+    ["workspace-views", cursor] as const,
   savedView: (id: string) => ["workspace-view", id] as const,
-  annotations: (target: unknown, offset = 0) =>
-    ["workspace-annotations", target, offset] as const,
+  annotations: (target: unknown, cursor: string | null = null) =>
+    ["workspace-annotations", target, cursor] as const,
   models: ["models"] as const,
   model: (id: string) => ["model", id] as const,
   trainingRuns: ["training-runs"] as const,

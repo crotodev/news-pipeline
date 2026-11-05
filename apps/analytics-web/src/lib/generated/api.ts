@@ -876,12 +876,33 @@ export interface components {
         };
         /** AnnotationList */
         AnnotationList: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
             /** Has More */
             has_more: boolean;
             /** Items */
             items: components["schemas"]["AnnotationItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Observed At */
+            observed_at: string | null;
+            /** Refresh Required */
+            refresh_required: boolean;
             /** Request Id */
             request_id: string;
+            /** Warnings */
+            warnings: string[];
+            /** Watermark */
+            watermark: string;
+            /**
+             * Watermark Scope
+             * @default database
+             * @constant
+             */
+            watermark_scope: "database";
         };
         /** AnnotationResponse */
         AnnotationResponse: {
@@ -1432,12 +1453,33 @@ export interface components {
         };
         /** DashboardList */
         DashboardList: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
             /** Has More */
             has_more: boolean;
             /** Items */
             items: components["schemas"]["DashboardItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Observed At */
+            observed_at: string | null;
+            /** Refresh Required */
+            refresh_required: boolean;
             /** Request Id */
             request_id: string;
+            /** Warnings */
+            warnings: string[];
+            /** Watermark */
+            watermark: string;
+            /**
+             * Watermark Scope
+             * @default database
+             * @constant
+             */
+            watermark_scope: "database";
         };
         /** DashboardResponse */
         DashboardResponse: {
@@ -1549,13 +1591,13 @@ export interface components {
             bin_boundaries: "lower_inclusive_upper_exclusive_last_inclusive";
             /** Bins */
             bins: number[];
-            category: components["schemas"]["app__schemas__models__Distribution"];
+            category: components["schemas"]["ModelDriftDistribution"];
             /**
              * Comparison Policy
              * @constant
              */
             comparison_policy: "same_model_previous_equal_window";
-            confidence: components["schemas"]["app__schemas__models__Distribution"];
+            confidence: components["schemas"]["ModelDriftDistribution"];
             coverage: components["schemas"]["DatasetCoverage"];
             /** Current Rows */
             current_rows: number;
@@ -1918,6 +1960,36 @@ export interface components {
              * @constant
              */
             watermark_scope: "database";
+        };
+        /** ModelDriftDistribution */
+        ModelDriftDistribution: {
+            /**
+             * Baseline Counts
+             * @default []
+             */
+            baseline_counts: number[];
+            /**
+             * Current Counts
+             * @default []
+             */
+            current_counts: number[];
+            /** Divergence */
+            divergence: number | null;
+            /** Logarithm Base */
+            logarithm_base: number;
+            /** Minimum Samples */
+            minimum_samples: number;
+            /** Reason */
+            reason: string | null;
+            /** Sample Counts */
+            sample_counts: number[];
+            /** Smoothing Alpha */
+            smoothing_alpha: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "unavailable";
         };
         /** ModelItem */
         ModelItem: {
@@ -2378,12 +2450,33 @@ export interface components {
         };
         /** RevisionList */
         RevisionList: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
             /** Has More */
             has_more: boolean;
             /** Items */
             items: components["schemas"]["RevisionItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Observed At */
+            observed_at: string | null;
+            /** Refresh Required */
+            refresh_required: boolean;
             /** Request Id */
             request_id: string;
+            /** Warnings */
+            warnings: string[];
+            /** Watermark */
+            watermark: string;
+            /**
+             * Watermark Scope
+             * @default database
+             * @constant
+             */
+            watermark_scope: "database";
         };
         /** RunDetail */
         RunDetail: {
@@ -2691,12 +2784,33 @@ export interface components {
         };
         /** ViewList */
         ViewList: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
             /** Has More */
             has_more: boolean;
             /** Items */
             items: components["schemas"]["ViewItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Observed At */
+            observed_at: string | null;
+            /** Refresh Required */
+            refresh_required: boolean;
             /** Request Id */
             request_id: string;
+            /** Warnings */
+            warnings: string[];
+            /** Watermark */
+            watermark: string;
+            /**
+             * Watermark Scope
+             * @default database
+             * @constant
+             */
+            watermark_scope: "database";
         };
         /** ViewResponse */
         ViewResponse: {
@@ -2760,36 +2874,6 @@ export interface components {
              * @default 0
              */
             y: number;
-        };
-        /** Distribution */
-        app__schemas__models__Distribution: {
-            /**
-             * Baseline Counts
-             * @default []
-             */
-            baseline_counts: number[];
-            /**
-             * Current Counts
-             * @default []
-             */
-            current_counts: number[];
-            /** Divergence */
-            divergence: number | null;
-            /** Logarithm Base */
-            logarithm_base: number;
-            /** Minimum Samples */
-            minimum_samples: number;
-            /** Reason */
-            reason: string | null;
-            /** Sample Counts */
-            sample_counts: number[];
-            /** Smoothing Alpha */
-            smoothing_alpha: number;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "ok" | "unavailable";
         };
     };
     responses: never;
@@ -2857,7 +2941,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                offset?: number;
+                cursor?: string | null;
                 target_type?: ("article" | "run" | "time_window") | null;
                 target_id?: string | null;
                 window_from?: string | null;
@@ -3289,7 +3373,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                offset?: number;
+                cursor?: string | null;
             };
             header?: never;
             path?: never;
@@ -3584,7 +3668,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                offset?: number;
+                cursor?: string | null;
             };
             header?: never;
             path: {
@@ -4048,7 +4132,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
-                offset?: number;
+                cursor?: string | null;
             };
             header?: never;
             path?: never;

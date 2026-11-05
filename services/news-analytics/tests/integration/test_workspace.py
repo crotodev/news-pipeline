@@ -164,3 +164,97 @@ async def test_owner_delete_restricted_and_mutation_audit_rollback(workspace,mon
     monkeypatch.undo()
     assert (await owner.delete('/api/v1/views/'+item['id'],headers={'If-Match':'"1"'})).status_code == 200
     assert (await owner.get('/api/v1/views/'+item['id'])).status_code == 404
+
+
+async def pagination_seed(owner, kind):
+    if kind == 'revisions':
+        item = await create(owner, '/dashboards', DASH)
+        for version in (1, 2):
+            response = await owner.put('/api/v1/dashboards/'+item['id'], json={**DASH,'title':'Revision '+str(version)}, headers={'If-Match':'"'+str(version)+'"'})
+            assert response.status_code == 200
+        return '/api/v1/dashboards/'+item['id']+'/revisions', item
+    spec = VIEW if kind == 'views' else DASH if kind == 'dashboards' else {'target_type':'time_window','target_id':'window','body':'Note','time_range':{'from':'2026-10-01T00:00:00Z','to':'2026-10-02T00:00:00Z'}}
+    for _ in range(3):
+        item = await create(owner, '/'+kind, spec)
+    return '/api/v1/'+kind, spec
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('kind',['views','dashboards','annotations','revisions'])
+async def test_workspace_signed_keyset_scope_expiry_and_mutations(workspace,kind):
+    app,(owner,other,_),_=workspace
+    route,spec=await pagination_seed(owner,kind)
+    original=(await owner.get(route)).json()['items']
+    first=(await owner.get(route,params={'limit':1})).json()
+    assert first['next_cursor'] and not first['refresh_required']
+    assert first['watermark'] and first['has_more']
+    token=first['next_cursor']
+    for path,params in [(route,{'limit':1,'cursor':token+'x'}),(route,{'limit':2,'cursor':token}),('/api/v1/views' if kind!='views' else '/api/v1/dashboards',{'limit':1,'cursor':token})]:
+        assert (await owner.get(path,params=params)).status_code == 422
+    if kind != 'revisions':
+        assert (await other.get(route,params={'limit':1,'cursor':token})).status_code == 422
+    else:
+        second = await create(owner,'/dashboards',DASH)
+        assert (await owner.get('/api/v1/dashboards/'+second['id']+'/revisions',params={'limit':1,'cursor':token})).status_code == 422
+    if kind == 'annotations':
+        assert (await owner.get(route,params={'limit':1,'cursor':token,'target_type':'time_window','target_id':'window'})).status_code == 422
+        scoped={'limit':1,'target_type':'time_window','target_id':'window','window_from':'2026-10-01T00:00:00Z','window_to':'2026-10-02T00:00:00Z'}
+        filtered=(await owner.get(route,params=scoped)).json()
+        follow={**scoped,'cursor':filtered['next_cursor']}
+        assert (await owner.get(route,params={**follow,'window_to':'2026-10-03T00:00:00Z'})).status_code == 422
+        assert (await owner.get(route,params={**follow,'target_id':'other'})).status_code == 422
+        normalized=await owner.get(route,params={**follow,'window_from':'2026-09-30T20:00:00-04:00'})
+        assert normalized.status_code == 200 and not normalized.json()['refresh_required']
+    import base64,json
+    from app.queries.cursors import CursorCodec
+    payload=json.loads(base64.urlsafe_b64decode(token.split('.')[0]+'==='))
+    codec=CursorCodec(app.state.settings.session_secret.get_secret_value(),app.state.settings.cursor_ttl_seconds)
+    expired=codec.encode(filter_hash=payload['filter_hash'],sort=payload['sort'],last=payload['last'],watermark=payload['watermark'],window=payload['window'],now=1)
+    assert (await owner.get(route,params={'limit':1,'cursor':expired})).status_code == 422
+    if kind == 'revisions':
+        assert (await owner.put('/api/v1/dashboards/'+spec['id'],json=DASH,headers={'If-Match':'"3"'})).status_code == 200
+    else:
+        await create(owner,'/'+kind,spec)
+        assert (await owner.delete('/api/v1/'+kind+'/'+first['items'][0]['id'],headers={'If-Match':'"1"'})).status_code == 200
+    seen=[first['items'][0]['id']]
+    while token:
+        response=await owner.get(route,params={'limit':1,'cursor':token})
+        assert response.status_code == 200,response.text
+        page=response.json()
+        assert page['refresh_required'] and 'workspace_changed' in page['warnings']
+        seen.extend(item['id'] for item in page['items'])
+        token=page['next_cursor']
+    assert seen == [item['id'] for item in original]
+    fresh=(await owner.get(route)).json()
+    assert not fresh['refresh_required'] and fresh['watermark']!=first['watermark']
+    assert (await owner.get(route,params={'offset':1})).status_code == 422
+
+@pytest.mark.asyncio
+async def test_workspace_cursor_late_commit_and_in_page_change(workspace,monkeypatch):
+    app,(owner,_,_),factory=workspace
+    from app.models.access import saved_views
+    from datetime import datetime,timezone
+    route,_=await pagination_seed(owner,'views')
+    # A pending transaction has an older timestamp than the current maximum.
+    async with factory() as pending:
+        await pending.execute(saved_views.insert().values(id='late',owner_id='owner',title='Late commit',filter_spec=VIEW['filter_spec'],column_spec=VIEW['column_spec'],created_at=datetime(2020,1,1,tzinfo=timezone.utc),updated_at=datetime(2020,1,1,tzinfo=timezone.utc)))
+        first=(await owner.get(route,params={'limit':1})).json()
+        assert first['next_cursor']
+        await pending.commit()
+    later=(await owner.get(route,params={'limit':1,'cursor':first['next_cursor']})).json()
+    assert later['refresh_required'] and later['watermark']!=first['watermark']
+    # Commit between the pre-read snapshot and the post-presentation snapshot.
+    from app.repositories.workspace import WorkspaceRepository
+    original=WorkspaceRepository.present
+    changed=False
+    async def change_during_read(repo,kind,row):
+        nonlocal changed
+        value=await original(repo,kind,row)
+        if not changed:
+            changed=True
+            async with factory() as concurrent:
+                await concurrent.execute(saved_views.insert().values(id='during',owner_id='owner',title='During read',filter_spec=VIEW['filter_spec'],column_spec=VIEW['column_spec']))
+                await concurrent.commit()
+        return value
+    monkeypatch.setattr(WorkspaceRepository,'present',change_during_read)
+    mixed=(await owner.get(route,params={'limit':1})).json()
+    assert mixed['refresh_required'] and 'workspace_changed' in mixed['warnings']

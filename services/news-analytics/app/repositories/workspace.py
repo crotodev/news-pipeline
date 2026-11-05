@@ -1,13 +1,16 @@
 """Owned workspace persistence; caller commits data and redacted audit together."""
 from datetime import datetime, timezone
 from uuid import uuid4
-from sqlalchemy import select,update,delete,and_,or_
+import hashlib
+import json
+from sqlalchemy import select,update,delete,and_,or_,func,cast,Text,tuple_
 from app.models.access import saved_views,dashboards,dashboard_revisions,annotations
 from app.models.operations import crawl_runs
 from app.auth.permissions import ownership_clause,enforce_permission
 from app.auth.audit import record_audit
 from app.api.problems import Problem
 from app.queries.articles import article_detail
+from app.queries.cursors import CursorCodec, InvalidCursor
 
 TABLES={'views':saved_views,'dashboards':dashboards,'annotations':annotations}
 
@@ -40,15 +43,62 @@ class WorkspaceRepository:
         revision=(await self.session.execute(statement)).mappings().one()
         return {**row,'title':row['title'] if own else revision['spec']['title'],'document':revision['spec']['document'],'draft_revision_id':revision['id'],'document_state':'draft' if own else 'published'}
 
-    async def listing(self,kind,limit,offset,*,target_type=None,target_id=None,time_range=None):
+    async def snapshot(self,statement):
+        scoped=statement.subquery('workspace_scope')
+        row=(await self.session.execute(select(
+            cast(func.pg_current_snapshot(),Text),
+            select(func.max(scoped.c.updated_at)).scalar_subquery(),
+        ))).one()
+        # PostgreSQL visibility detects deletes and late commits, including old timestamps.
+        return hashlib.sha256(row[0].encode()).hexdigest(),row[1]
+
+    async def page(self,statement,table,limit,cursor,scope,*,column=None,sort='-created_at',present=None):
+        enforce_permission(self.principal,'read')
+        codec=CursorCodec(self.settings.session_secret.get_secret_value(),self.settings.cursor_ttl_seconds)
+        digest=hashlib.sha256(json.dumps({'workspace':scope,'principal':self.principal.id,'role':self.principal.role,'limit':limit},sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        column=table.c.created_at if column is None else column
+        try:
+            state=codec.decode(cursor,filter_hash=digest,sort=sort) if cursor else None
+            if state:
+                value,identity=state['last']
+                if sort=='-revision_version':
+                    if type(value) is not int or value<1: raise InvalidCursor('Invalid revision ordering')
+                else:
+                    value=datetime.fromisoformat(value)
+                    if value.tzinfo is None: raise InvalidCursor('Invalid timestamp ordering')
+                if not identity: raise InvalidCursor('Invalid identity')
+        except (InvalidCursor,ValueError,TypeError,OverflowError):
+            raise Problem(422,'invalid_cursor','Cursor is invalid, expired or belongs to a different query') from None
+        before,observed=await self.snapshot(statement)
+        query=statement
+        if state: query=query.where(tuple_(column,table.c.id)<tuple_(value,identity))
+        rows=(await self.session.execute(query.order_by(column.desc(),table.c.id.desc()).limit(limit+1))).mappings().all()
+        more=len(rows)>limit
+        rows=rows[:limit]
+        items=[await present(row) for row in rows]
+        after,_=await self.snapshot(statement)
+        # Carry the traversal's original watermark so a changed result cannot silently
+        # become a snapshot on the next continuation. Refresh starts a new traversal.
+        origin=state['watermark'] if state else before
+        refresh=origin!=after or before!=after
+        next_cursor=None
+        if more:
+            last=rows[-1]
+            ordering=last['spec']['version'] if sort=='-revision_version' else last['created_at'].isoformat()
+            next_cursor=codec.encode(filter_hash=digest,sort=sort,last=[ordering,last['id']],watermark=origin,window=[None,None])
+        return {'items':items,'has_more':more,'next_cursor':next_cursor,'refresh_required':refresh,
+                'watermark':after,'watermark_scope':'database','as_of':datetime.now(timezone.utc),
+                'observed_at':observed,'warnings':['workspace_changed'] if refresh else []}
+
+    async def listing(self,kind,limit,cursor,*,target_type=None,target_id=None,time_range=None):
         table=TABLES[kind]
         statement=select(table).where(self.readable(kind))
         if kind=='annotations':
             if target_type is not None: statement=statement.where(table.c.target_type==target_type)
             if target_id is not None: statement=statement.where(table.c.target_id==target_id)
             if time_range is not None: statement=statement.where(table.c.time_range==time_range)
-        rows=(await self.session.execute(statement.order_by(table.c.created_at.desc(),table.c.id.desc()).offset(offset).limit(limit+1))).mappings().all()
-        return [await self.present(kind,row) for row in rows[:limit]],len(rows)>limit
+        async def present(row): return await self.present(kind,row)
+        return await self.page(statement,table,limit,cursor,{'kind':kind,'target_type':target_type,'target_id':target_id,'time_range':time_range},present=present)
 
     async def audit(self,kind,id,action,version):
         await record_audit(self.session,actor_id=self.principal.id,action='workspace.'+kind+'.'+action,target=id,request_id=self.request_id,after={'version':version})
@@ -109,12 +159,14 @@ class WorkspaceRepository:
         from app.schemas.dashboard import DashboardWrite
         return await self.create('dashboards',DashboardWrite(title=source['title'][:115]+' copy',visibility='private',document=source['document']))
 
-    async def history(self,id,limit,offset):
+    async def history(self,id,limit,cursor):
         row=await self.get('dashboards',id)
-        statement=select(dashboard_revisions).where(dashboard_revisions.c.dashboard_id==id)
-        if row['owner_id']!=self.principal.id: statement=statement.where(dashboard_revisions.c.id==row['published_revision_id'])
-        rows=(await self.session.execute(statement.order_by(dashboard_revisions.c.spec['version'].as_integer().desc(),dashboard_revisions.c.id.desc()).offset(offset).limit(limit+1))).mappings().all()
-        return [dict(id=r['id'],dashboard_id=id,created_by=r['created_by'],created_at=r['created_at'],version=r['spec']['version'],document=r['spec']['document'],is_current_published=r['id']==row['published_revision_id']) for r in rows[:limit]],len(rows)>limit
+        statement=select(dashboard_revisions).join(dashboards,dashboard_revisions.c.dashboard_id==dashboards.c.id).where(
+            dashboards.c.id==id,self.readable('dashboards'),
+            or_(dashboards.c.owner_id==self.principal.id,dashboard_revisions.c.id==dashboards.c.published_revision_id))
+        async def present(revision):
+            return dict(id=revision['id'],dashboard_id=id,created_by=revision['created_by'],created_at=revision['created_at'],version=revision['spec']['version'],document=revision['spec']['document'],is_current_published=revision['id']==row['published_revision_id'])
+        return await self.page(statement,dashboard_revisions,limit,cursor,{'kind':'revisions','dashboard_id':id},column=dashboard_revisions.c.spec['version'].as_integer(),sort='-revision_version',present=present)
 
     async def remove(self,kind,id,version):
         await self.cas(kind,id,version,{'published_revision_id':None} if kind=='dashboards' else {})

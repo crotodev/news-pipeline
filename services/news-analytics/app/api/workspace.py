@@ -41,13 +41,19 @@ async def removed(kind,id,version,request,repo):
     await repo.session.commit()
     return {'request_id':request.state.request_id,'deleted':True}
 
-async def listing(kind,request,repo,limit,offset,**target):
-    items,more=await repo.listing(kind,limit,offset,**target)
-    return {'request_id':request.state.request_id,'items':items,'has_more':more}
+def page_parameters(request):
+    allowed={'limit','cursor'}
+    if request.url.path.endswith('/annotations'): allowed|={'target_type','target_id','window_from','window_to'}
+    if any(key not in allowed or len(request.query_params.getlist(key))!=1 for key in request.query_params):
+        raise Problem(422,'workspace_page','Unknown or repeated workspace page parameter')
+
+async def listing(kind,request,repo,limit,cursor,**target):
+    page_parameters(request)
+    return {'request_id':request.state.request_id,**await repo.listing(kind,limit,cursor,**target)}
 
 @router.get('/views',response_model=ViewList)
-async def views(request:Request,repo=Depends(repository),limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0,le=10000)):
-    return await listing('views',request,repo,limit,offset)
+async def views(request:Request,repo=Depends(repository),limit:int=Query(50,ge=1,le=200),cursor:str|None=Query(None,min_length=1,max_length=8192)):
+    return await listing('views',request,repo,limit,cursor)
 
 @router.post('/views',response_model=ViewResponse)
 async def create_view(spec:ViewWrite,request:Request,response:Response,repo=Depends(repository)):
@@ -66,8 +72,8 @@ async def delete_view(id:str,request:Request,version=Depends(expected),repo=Depe
     return await removed('views',id,version,request,repo)
 
 @router.get('/dashboards',response_model=DashboardList)
-async def dashboards(request:Request,repo=Depends(repository),limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0,le=10000)):
-    return await listing('dashboards',request,repo,limit,offset)
+async def dashboards(request:Request,repo=Depends(repository),limit:int=Query(50,ge=1,le=200),cursor:str|None=Query(None,min_length=1,max_length=8192)):
+    return await listing('dashboards',request,repo,limit,cursor)
 
 @router.post('/dashboards',response_model=DashboardResponse)
 async def create_dashboard(spec:DashboardWrite,request:Request,response:Response,repo=Depends(repository)):
@@ -98,12 +104,12 @@ async def clone(id:str,request:Request,response:Response,version=Depends(expecte
     return item_response(request,response,item)
 
 @router.get('/dashboards/{id}/revisions',response_model=RevisionList)
-async def history(id:str,request:Request,repo=Depends(repository),limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0,le=10000)):
-    items,more=await repo.history(id,limit,offset)
-    return {'request_id':request.state.request_id,'items':items,'has_more':more}
+async def history(id:str,request:Request,repo=Depends(repository),limit:int=Query(50,ge=1,le=200),cursor:str|None=Query(None,min_length=1,max_length=8192)):
+    page_parameters(request)
+    return {'request_id':request.state.request_id,**await repo.history(id,limit,cursor)}
 
 @router.get('/annotations',response_model=AnnotationList)
-async def annotations(request:Request,repo=Depends(repository),limit:int=Query(50,ge=1,le=200),offset:int=Query(0,ge=0,le=10000),target_type:Literal['article','run','time_window']|None=None,target_id:str|None=Query(None,min_length=1,max_length=256),window_from:datetime|None=None,window_to:datetime|None=None):
+async def annotations(request:Request,repo=Depends(repository),limit:int=Query(50,ge=1,le=200),cursor:str|None=Query(None,min_length=1,max_length=8192),target_type:Literal['article','run','time_window']|None=None,target_id:str|None=Query(None,min_length=1,max_length=256),window_from:datetime|None=None,window_to:datetime|None=None):
     if (target_type is None)!=(target_id is None): raise Problem(422,'annotation_target','Supply both target type and identity')
     if (window_from is None)!=(window_to is None) or (window_from is not None and target_type!='time_window'):
         raise Problem(422,'annotation_window','Supply both bounds for a time-window target')
@@ -112,7 +118,7 @@ async def annotations(request:Request,repo=Depends(repository),limit:int=Query(5
         bounds=AnnotationWindow(from_=window_from,to=window_to).model_dump(mode='json',by_alias=True) if window_from is not None else None
     except ValidationError:
         raise Problem(422,'annotation_window','Supply a valid bounded time window')
-    return await listing('annotations',request,repo,limit,offset,target_type=target_type,target_id=target_id,time_range=bounds)
+    return await listing('annotations',request,repo,limit,cursor,target_type=target_type,target_id=target_id,time_range=bounds)
 
 @router.post('/annotations',response_model=AnnotationResponse)
 async def create_annotation(spec:AnnotationWrite,request:Request,response:Response,repo=Depends(repository)):

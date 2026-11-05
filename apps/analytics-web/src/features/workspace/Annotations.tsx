@@ -19,11 +19,13 @@ export function Annotations({ target }: { target: AnnotationTarget }) {
     [error, setError] = useState(""),
     [conflict, setConflict] = useState(false),
     [busy, setBusy] = useState(false),
-    [offset, setOffset] = useState(0);
+    [pages, setPages] = useState<(string | null)[]>([null]);
+  const cursor = pages[pages.length - 1];
   const query = useQuery({
-    queryKey: queryKeys.annotations(target, offset),
-    queryFn: ({ signal }) => workspace.annotations(target, offset, signal),
+    queryKey: queryKeys.annotations(target, cursor),
+    queryFn: ({ signal }) => workspace.annotations(target, cursor, signal),
     enabled: !!identity,
+    staleTime: 0,
   });
   async function save() {
     setBusy(true);
@@ -84,6 +86,25 @@ export function Annotations({ target }: { target: AnnotationTarget }) {
         />
       ) : (
         <>
+          {query.data.refresh_required && (
+            <div className="refresh-banner" role="status">
+              <p>
+                Notes changed while paging. These results are live; refresh to
+                start again.
+              </p>
+              <button
+                disabled={query.isFetching}
+                onClick={() => {
+                  setPages([null]);
+                  void cache.invalidateQueries({
+                    queryKey: ["workspace-annotations"],
+                  });
+                }}
+              >
+                Refresh notes
+              </button>
+            </div>
+          )}
           <ul className="annotation-list">
             {query.data.items.map((item) => (
               <li key={item.id}>
@@ -113,17 +134,25 @@ export function Annotations({ target }: { target: AnnotationTarget }) {
             ))}
           </ul>
           {!query.data.items.length && <p>No notes for this target yet.</p>}
-          {(offset > 0 || query.data.has_more) && (
+          {(pages.length > 1 || query.data.next_cursor) && (
             <div className="workspace-actions">
               <button
-                disabled={!offset}
-                onClick={() => setOffset(Math.max(0, offset - 50))}
+                disabled={
+                  pages.length === 1 ||
+                  query.isFetching ||
+                  query.data.refresh_required
+                }
+                onClick={() => setPages(pages.slice(0, -1))}
               >
                 Previous notes
               </button>
               <button
-                disabled={!query.data.has_more}
-                onClick={() => setOffset(offset + 50)}
+                disabled={
+                  !query.data.next_cursor ||
+                  query.isFetching ||
+                  query.data.refresh_required
+                }
+                onClick={() => setPages([...pages, query.data.next_cursor])}
               >
                 More notes
               </button>

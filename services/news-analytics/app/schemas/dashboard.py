@@ -126,25 +126,35 @@ class RevisionItem(StrictModel):
 class ViewResponse(StrictModel):
     request_id: str
     item: ViewItem
-class ViewList(StrictModel):
+class WorkspacePage(StrictModel):
+    request_id: str
+    has_more: bool
+    next_cursor: str | None
+    refresh_required: bool
+    watermark: str
+    watermark_scope: Literal['database'] = 'database'
+    as_of: datetime
+    observed_at: datetime | None
+    warnings: list[str]
+class ViewList(WorkspacePage):
     request_id: str
     items: list[ViewItem]
     has_more: bool
 class DashboardResponse(StrictModel):
     request_id: str
     item: DashboardItem
-class DashboardList(StrictModel):
+class DashboardList(WorkspacePage):
     request_id: str
     items: list[DashboardItem]
     has_more: bool
 class AnnotationResponse(StrictModel):
     request_id: str
     item: AnnotationItem
-class AnnotationList(StrictModel):
+class AnnotationList(WorkspacePage):
     request_id: str
     items: list[AnnotationItem]
     has_more: bool
-class RevisionList(StrictModel):
+class RevisionList(WorkspacePage):
     request_id: str
     items: list[RevisionItem]
     has_more: bool

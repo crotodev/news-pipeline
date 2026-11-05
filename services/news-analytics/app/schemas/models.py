@@ -121,7 +121,7 @@ class TrainingRunsResponse(DatasetEnvelope):
     items: list[TrainingRunItem]
     truncated: bool
 
-class Distribution(BaseModel):
+class ModelDriftDistribution(BaseModel):
     state: Literal['ok','unavailable']
     reason: str | None
     divergence: float | None
@@ -141,8 +141,8 @@ class DriftResponse(DatasetEnvelope):
     labels: list[str]
     bins: list[float]
     bin_boundaries: Literal['lower_inclusive_upper_exclusive_last_inclusive']
-    category: Distribution
-    confidence: Distribution
+    category: ModelDriftDistribution
+    confidence: ModelDriftDistribution
     current_rows: int
     baseline_rows: int
     excluded_labels: list[int]

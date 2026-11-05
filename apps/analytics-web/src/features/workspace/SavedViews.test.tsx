@@ -27,7 +27,7 @@ const columns = [
   { id: "source" as const, width: 170, visible: false },
 ];
 function mount(
-  mode: "normal" | "conflict" | "failure" = "normal",
+  mode: "normal" | "conflict" | "failure" | "paging" = "normal",
   annotation = false,
 ) {
   let current: Record<string, unknown> | null = null;
@@ -49,6 +49,16 @@ function mount(
       else if (mode === "failure") {
         status = 503;
         body = { request_id: "failure-r", detail: "Workspace unavailable" };
+      } else if (mode === "paging") {
+        const cursor = new URL(path, "http://test").searchParams.get("cursor");
+        body = {
+          request_id: "r",
+          items: [],
+          next_cursor: cursor ? null : "opaque.signed-token",
+          has_more: !cursor,
+          refresh_required: !!cursor,
+          watermark: cursor ? "changed" : "initial",
+        };
       } else if (options.method === "POST") {
         current = {
           ...JSON.parse(String(options.body)),
@@ -169,3 +179,38 @@ describe("persisted analyst views", () => {
     expect(document.querySelector("strong")).toBeNull();
   });
 });
+
+for (const annotation of [false, true]) {
+  it(
+    "uses opaque signed continuations and explicit refresh for " +
+      (annotation ? "notes" : "saved views"),
+    async () => {
+      const user = userEvent.setup();
+      const { calls } = mount("paging", annotation);
+      const more = annotation ? "More notes" : "More views";
+      const refresh = annotation ? "Refresh notes" : "Refresh saved views";
+      await user.click(await screen.findByRole("button", { name: more }));
+      expect(
+        await screen.findByRole("button", { name: refresh }),
+      ).toBeVisible();
+      expect(
+        calls.some(
+          (c) =>
+            new URL(c.path, "http://test").searchParams.get("cursor") ===
+            "opaque.signed-token",
+        ),
+      ).toBe(true);
+      expect(
+        calls.some((c) =>
+          new URL(c.path, "http://test").searchParams.has("offset"),
+        ),
+      ).toBe(false);
+      expect(screen.getByRole("button", { name: more })).toBeDisabled();
+      await user.click(screen.getByRole("button", { name: refresh }));
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: refresh })).toBeNull(),
+      );
+      expect(screen.getByRole("button", { name: more })).toBeEnabled();
+    },
+  );
+}

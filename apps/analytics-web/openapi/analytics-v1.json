@@ -596,6 +596,11 @@
       "AnnotationList": {
         "additionalProperties": false,
         "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
           "has_more": {
             "title": "Has More",
             "type": "boolean"
@@ -607,15 +612,65 @@
             "title": "Items",
             "type": "array"
           },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "refresh_required": {
+            "title": "Refresh Required",
+            "type": "boolean"
+          },
           "request_id": {
             "title": "Request Id",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "watermark": {
+            "title": "Watermark",
+            "type": "string"
+          },
+          "watermark_scope": {
+            "const": "database",
+            "default": "database",
+            "title": "Watermark Scope",
             "type": "string"
           }
         },
         "required": [
           "request_id",
-          "items",
-          "has_more"
+          "has_more",
+          "next_cursor",
+          "refresh_required",
+          "watermark",
+          "as_of",
+          "observed_at",
+          "warnings",
+          "items"
         ],
         "title": "AnnotationList",
         "type": "object"
@@ -2339,6 +2394,11 @@
       "DashboardList": {
         "additionalProperties": false,
         "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
           "has_more": {
             "title": "Has More",
             "type": "boolean"
@@ -2350,15 +2410,65 @@
             "title": "Items",
             "type": "array"
           },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "refresh_required": {
+            "title": "Refresh Required",
+            "type": "boolean"
+          },
           "request_id": {
             "title": "Request Id",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "watermark": {
+            "title": "Watermark",
+            "type": "string"
+          },
+          "watermark_scope": {
+            "const": "database",
+            "default": "database",
+            "title": "Watermark Scope",
             "type": "string"
           }
         },
         "required": [
           "request_id",
-          "items",
-          "has_more"
+          "has_more",
+          "next_cursor",
+          "refresh_required",
+          "watermark",
+          "as_of",
+          "observed_at",
+          "warnings",
+          "items"
         ],
         "title": "DashboardList",
         "type": "object"
@@ -2620,7 +2730,7 @@
             "type": "array"
           },
           "category": {
-            "$ref": "#/components/schemas/app__schemas__models__Distribution"
+            "$ref": "#/components/schemas/ModelDriftDistribution"
           },
           "comparison_policy": {
             "const": "same_model_previous_equal_window",
@@ -2628,7 +2738,7 @@
             "type": "string"
           },
           "confidence": {
-            "$ref": "#/components/schemas/app__schemas__models__Distribution"
+            "$ref": "#/components/schemas/ModelDriftDistribution"
           },
           "coverage": {
             "$ref": "#/components/schemas/DatasetCoverage"
@@ -3551,6 +3661,86 @@
           "reviews_truncated"
         ],
         "title": "ModelDetailResponse",
+        "type": "object"
+      },
+      "ModelDriftDistribution": {
+        "properties": {
+          "baseline_counts": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Baseline Counts",
+            "type": "array"
+          },
+          "current_counts": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Current Counts",
+            "type": "array"
+          },
+          "divergence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Divergence"
+          },
+          "logarithm_base": {
+            "title": "Logarithm Base",
+            "type": "integer"
+          },
+          "minimum_samples": {
+            "title": "Minimum Samples",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "sample_counts": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Sample Counts",
+            "type": "array"
+          },
+          "smoothing_alpha": {
+            "title": "Smoothing Alpha",
+            "type": "number"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reason",
+          "divergence",
+          "sample_counts",
+          "minimum_samples",
+          "smoothing_alpha",
+          "logarithm_base"
+        ],
+        "title": "ModelDriftDistribution",
         "type": "object"
       },
       "ModelItem": {
@@ -4789,6 +4979,11 @@
       "RevisionList": {
         "additionalProperties": false,
         "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
           "has_more": {
             "title": "Has More",
             "type": "boolean"
@@ -4800,15 +4995,65 @@
             "title": "Items",
             "type": "array"
           },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "refresh_required": {
+            "title": "Refresh Required",
+            "type": "boolean"
+          },
           "request_id": {
             "title": "Request Id",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "watermark": {
+            "title": "Watermark",
+            "type": "string"
+          },
+          "watermark_scope": {
+            "const": "database",
+            "default": "database",
+            "title": "Watermark Scope",
             "type": "string"
           }
         },
         "required": [
           "request_id",
-          "items",
-          "has_more"
+          "has_more",
+          "next_cursor",
+          "refresh_required",
+          "watermark",
+          "as_of",
+          "observed_at",
+          "warnings",
+          "items"
         ],
         "title": "RevisionList",
         "type": "object"
@@ -5702,6 +5947,11 @@
       "ViewList": {
         "additionalProperties": false,
         "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
           "has_more": {
             "title": "Has More",
             "type": "boolean"
@@ -5713,15 +5963,65 @@
             "title": "Items",
             "type": "array"
           },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "refresh_required": {
+            "title": "Refresh Required",
+            "type": "boolean"
+          },
           "request_id": {
             "title": "Request Id",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "watermark": {
+            "title": "Watermark",
+            "type": "string"
+          },
+          "watermark_scope": {
+            "const": "database",
+            "default": "database",
+            "title": "Watermark Scope",
             "type": "string"
           }
         },
         "required": [
           "request_id",
-          "items",
-          "has_more"
+          "has_more",
+          "next_cursor",
+          "refresh_required",
+          "watermark",
+          "as_of",
+          "observed_at",
+          "warnings",
+          "items"
         ],
         "title": "ViewList",
         "type": "object"
@@ -5843,86 +6143,6 @@
         },
         "title": "WidgetLayout",
         "type": "object"
-      },
-      "app__schemas__models__Distribution": {
-        "properties": {
-          "baseline_counts": {
-            "default": [],
-            "items": {
-              "type": "integer"
-            },
-            "title": "Baseline Counts",
-            "type": "array"
-          },
-          "current_counts": {
-            "default": [],
-            "items": {
-              "type": "integer"
-            },
-            "title": "Current Counts",
-            "type": "array"
-          },
-          "divergence": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Divergence"
-          },
-          "logarithm_base": {
-            "title": "Logarithm Base",
-            "type": "integer"
-          },
-          "minimum_samples": {
-            "title": "Minimum Samples",
-            "type": "integer"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "sample_counts": {
-            "items": {
-              "type": "integer"
-            },
-            "title": "Sample Counts",
-            "type": "array"
-          },
-          "smoothing_alpha": {
-            "title": "Smoothing Alpha",
-            "type": "number"
-          },
-          "state": {
-            "enum": [
-              "ok",
-              "unavailable"
-            ],
-            "title": "State",
-            "type": "string"
-          }
-        },
-        "required": [
-          "state",
-          "reason",
-          "divergence",
-          "sample_counts",
-          "minimum_samples",
-          "smoothing_alpha",
-          "logarithm_base"
-        ],
-        "title": "Distribution",
-        "type": "object"
       }
     }
   },
@@ -6006,14 +6226,20 @@
           },
           {
             "in": "query",
-            "name": "offset",
+            "name": "cursor",
             "required": false,
             "schema": {
-              "default": 0,
-              "maximum": 10000,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "maxLength": 8192,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
             }
           },
           {
@@ -6620,14 +6846,20 @@
           },
           {
             "in": "query",
-            "name": "offset",
+            "name": "cursor",
             "required": false,
             "schema": {
-              "default": 0,
-              "maximum": 10000,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "maxLength": 8192,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
             }
           }
         ],
@@ -7054,14 +7286,20 @@
           },
           {
             "in": "query",
-            "name": "offset",
+            "name": "cursor",
             "required": false,
             "schema": {
-              "default": 0,
-              "maximum": 10000,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "maxLength": 8192,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
             }
           }
         ],
@@ -7600,14 +7838,20 @@
           },
           {
             "in": "query",
-            "name": "offset",
+            "name": "cursor",
             "required": false,
             "schema": {
-              "default": 0,
-              "maximum": 10000,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "maxLength": 8192,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
             }
           }
         ],

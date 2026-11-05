@@ -33,12 +33,14 @@ export function SavedViews({
     [error, setError] = useState(""),
     [conflict, setConflict] = useState(false),
     [busy, setBusy] = useState(false),
-    [offset, setOffset] = useState(0);
+    [pages, setPages] = useState<(string | null)[]>([null]);
+  const cursor = pages[pages.length - 1];
   const writable = identity?.permissions.includes("analyze");
   const query = useQuery({
-    queryKey: queryKeys.savedViews(offset),
-    queryFn: ({ signal }) => workspace.views(offset, signal),
+    queryKey: queryKeys.savedViews(cursor),
+    queryFn: ({ signal }) => workspace.views(cursor, signal),
     enabled: !!identity,
+    staleTime: 0,
   });
   const shared = useQuery({
     queryKey: queryKeys.savedView(linked || ""),
@@ -131,6 +133,25 @@ export function SavedViews({
         />
       ) : (
         <>
+          {query.data.refresh_required && (
+            <div className="refresh-banner" role="status">
+              <p>
+                Saved views changed while paging. These results are live;
+                refresh to start again.
+              </p>
+              <button
+                disabled={query.isFetching}
+                onClick={() => {
+                  setPages([null]);
+                  void cache.invalidateQueries({
+                    queryKey: ["workspace-views"],
+                  });
+                }}
+              >
+                Refresh saved views
+              </button>
+            </div>
+          )}
           <div className="saved-view-list">
             {query.data.items.length ? (
               query.data.items.map((view) => (
@@ -150,17 +171,25 @@ export function SavedViews({
               <p>No saved views yet.</p>
             )}
           </div>
-          {(offset > 0 || query.data.has_more) && (
+          {(pages.length > 1 || query.data.next_cursor) && (
             <div className="workspace-actions">
               <button
-                disabled={!offset}
-                onClick={() => setOffset(Math.max(0, offset - 50))}
+                disabled={
+                  pages.length === 1 ||
+                  query.isFetching ||
+                  query.data.refresh_required
+                }
+                onClick={() => setPages(pages.slice(0, -1))}
               >
                 Previous views
               </button>
               <button
-                disabled={!query.data.has_more}
-                onClick={() => setOffset(offset + 50)}
+                disabled={
+                  !query.data.next_cursor ||
+                  query.isFetching ||
+                  query.data.refresh_required
+                }
+                onClick={() => setPages([...pages, query.data.next_cursor])}
               >
                 More views
               </button>

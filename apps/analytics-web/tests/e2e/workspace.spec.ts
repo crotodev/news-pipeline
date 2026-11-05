@@ -163,3 +163,85 @@ test("authenticated saved filters and columns restore across sessions with stale
   await context.close();
   await outsider.close();
 });
+
+test("signed saved-view paging detects a real intervening mutation and refreshes explicitly", async ({
+  page,
+}) => {
+  await page.goto("/explore?range=24h");
+  await signIn(page);
+  const me = await (await page.request.get("/api/v1/me")).json();
+  const headers = {
+    "X-CSRF-Token": me.csrf_token,
+    Origin: "http://127.0.0.1:3000",
+  };
+  for (let i = 0; i < 52; i++) {
+    const created = await page.request.post("/api/v1/views", {
+      headers,
+      data: { title: "Page view " + i, filter_spec: {}, column_spec: [] },
+    });
+    expect(created.status()).toBe(200);
+  }
+  const firstResponse = page.waitForResponse(
+    (r) =>
+      r.request().method() === "GET" &&
+      new URL(r.url()).pathname === "/api/v1/views" &&
+      !new URL(r.url()).searchParams.has("cursor"),
+  );
+  await page.reload();
+  const first = await (await firstResponse).json();
+  expect(first.items).toHaveLength(50);
+  expect(first.next_cursor).toBeTruthy();
+  expect(first.refresh_required).toBe(false);
+  expect(
+    (
+      await page.request.post("/api/v1/views", {
+        headers,
+        data: { title: "Intervening view", filter_spec: {}, column_spec: [] },
+      })
+    ).status(),
+  ).toBe(200);
+  const continuedResponse = page.waitForResponse(
+    (r) =>
+      r.request().method() === "GET" &&
+      new URL(r.url()).pathname === "/api/v1/views" &&
+      new URL(r.url()).searchParams.has("cursor"),
+  );
+  await page.getByRole("button", { name: "More views", exact: true }).click();
+  const continued = await continuedResponse;
+  expect(new URL(continued.url()).searchParams.get("cursor")).toBe(
+    first.next_cursor,
+  );
+  expect(new URL(continued.url()).searchParams.has("offset")).toBe(false);
+  expect((await continued.json()).refresh_required).toBe(true);
+  await expect(
+    page.getByText(
+      "Saved views changed while paging. These results are live; refresh to start again.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "More views", exact: true }),
+  ).toBeDisabled();
+  await page.screenshot({
+    path: path.resolve(
+      "../../.superpowers/sdd/2026-10-17-pipeline-analytics-console/task-19-evidence/workspace-pagination-refresh.png",
+    ),
+    fullPage: true,
+  });
+  const refreshedResponse = page.waitForResponse(
+    (r) =>
+      r.request().method() === "GET" &&
+      new URL(r.url()).pathname === "/api/v1/views" &&
+      !new URL(r.url()).searchParams.has("cursor"),
+  );
+  await page
+    .getByRole("button", { name: "Refresh saved views", exact: true })
+    .click();
+  expect((await (await refreshedResponse).json()).refresh_required).toBe(false);
+  await expect(
+    page.getByRole("button", { name: "Restore Intervening view", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Refresh saved views", exact: true }),
+  ).toHaveCount(0);
+});
