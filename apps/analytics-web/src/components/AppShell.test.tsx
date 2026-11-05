@@ -24,53 +24,55 @@ function mount(auth = true, url = "/overview") {
               ? auth
                 ? identity
                 : { detail: "Sign in required" }
-              : /\/api\/v1\/(overview|streaming|sources|events)(?:[/?]|$)/.test(
-                    path,
-                  )
-                ? {
-                    request_id: "fixture-r",
-                    as_of: new Date().toISOString(),
-                    observed_at: null,
-                    items: [],
-                    next_cursor: null,
-                    failures: [],
-                    stages: [],
-                    incidents_available: false,
-                    metrics: {
-                      state: "unavailable",
-                      observed_at: null,
-                      reason: "prometheus_unconfigured",
-                      series: [],
-                    },
-                    backlog: null,
-                    analytics_lag: null,
-                  }
-                : path.includes("/articles?")
+              : /\/api\/v1\/(views|annotations)\?/.test(path)
+                ? { request_id: "fixture-r", items: [], has_more: false }
+                : /\/api\/v1\/(overview|streaming|sources|events)(?:[/?]|$)/.test(
+                      path,
+                    )
                   ? {
                       request_id: "fixture-r",
-                      as_of: "2026-10-23T00:00:00Z",
+                      as_of: new Date().toISOString(),
                       observed_at: null,
-                      coverage: {
-                        status: "unknown",
-                        provenance: "partial",
-                        receipt_links: "partial",
-                        partitions: [],
-                        truncated: false,
-                      },
-                      warnings: [],
-                      watermark: "fixture-w",
-                      watermark_scope: "database",
                       items: [],
                       next_cursor: null,
-                      refresh_required: false,
-                      count: { type: "unavailable", value: null },
+                      failures: [],
+                      stages: [],
+                      incidents_available: false,
+                      metrics: {
+                        state: "unavailable",
+                        observed_at: null,
+                        reason: "prometheus_unconfigured",
+                        series: [],
+                      },
+                      backlog: null,
+                      analytics_lag: null,
                     }
-                  : {
-                      auth_mode: "local",
-                      supported_fields: ["from", "to"],
-                      unavailable_features: ["operational_events"],
-                      integrations: [],
-                    },
+                  : path.includes("/articles?")
+                    ? {
+                        request_id: "fixture-r",
+                        as_of: "2026-10-23T00:00:00Z",
+                        observed_at: null,
+                        coverage: {
+                          status: "unknown",
+                          provenance: "partial",
+                          receipt_links: "partial",
+                          partitions: [],
+                          truncated: false,
+                        },
+                        warnings: [],
+                        watermark: "fixture-w",
+                        watermark_scope: "database",
+                        items: [],
+                        next_cursor: null,
+                        refresh_required: false,
+                        count: { type: "unavailable", value: null },
+                      }
+                    : {
+                        auth_mode: "local",
+                        supported_fields: ["from", "to"],
+                        unavailable_features: ["operational_events"],
+                        integrations: [],
+                      },
           ),
           { status: path.endsWith("/me") && !auth ? 401 : 200 },
         ),

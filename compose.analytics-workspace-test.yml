@@ -1,0 +1,15 @@
+# Disposable Task 19 browser API using the existing local test image.
+services:
+  tests:
+    image: analytics-test-task17-fix1-tests
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      ANALYTICS_TRUSTED_ORIGINS: '["http://127.0.0.1:3000"]'
+      ANALYTICS_LOGIN_RATE_LIMIT: "100"
+    volumes:
+      - ./services/news-analytics/app:/workspace/services/news-analytics/app:ro
+      - ./services/news-analytics/migrations:/workspace/services/news-analytics/migrations:ro
+      - ./apps/analytics-web/tests/e2e/serve_workspace_api.py:/workspace/services/news-analytics/serve_workspace_api.py:ro
+    networks: [analytics-test, workspace-api]
+networks:
+  workspace-api: {}

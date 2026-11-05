@@ -3,33 +3,57 @@ import {
   flexRender,
   getCoreRowModel,
   useReactTable,
-  type VisibilityState,
   type RowSelectionState,
   type SortingState,
+  type ColumnSizingState,
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { articleColumns, columnLabels, type ArticleRow } from "./columns";
+import {
+  articleColumns,
+  columnLabels,
+  defaultColumnPreferences,
+  type ArticleRow,
+} from "./columns";
+import type { ColumnPreference } from "../workspace/workspaceApi";
 export function ArticleTable({
   rows,
   sort,
   onSort,
   open,
   timezone,
+  preferences,
+  onPreferencesChange,
 }: {
   rows: ArticleRow[];
   sort: string;
   onSort: (sort: string) => void;
   open: (row: ArticleRow, element: HTMLElement) => void;
   timezone: string;
+  preferences?: ColumnPreference[];
+  onPreferencesChange?: (columns: ColumnPreference[]) => void;
 }) {
-  const [visibility, setVisibility] = useState<VisibilityState>({
-      published_at: false,
-      received_at: false,
-    }),
-    [order, setOrder] = useState(Object.keys(columnLabels)),
+  const [localPreferences, setLocalPreferences] = useState(
+      defaultColumnPreferences,
+    ),
     [selection, setSelection] = useState<RowSelectionState>({}),
     [density, setDensity] = useState("comfortable"),
     [pin, setPin] = useState(true);
+  const settings = preferences ?? localPreferences;
+  const complete = [
+    ...settings,
+    ...defaultColumnPreferences().filter(
+      (c) => !settings.some((s) => s.id === c.id),
+    ),
+  ];
+  const visibility = Object.fromEntries(complete.map((c) => [c.id, c.visible]));
+  const order = complete.map((c) => c.id);
+  const sizing: ColumnSizingState = Object.fromEntries(
+    complete.map((c) => [c.id, c.width]),
+  );
+  function changeColumns(next: ColumnPreference[]) {
+    if (onPreferencesChange) onPreferencesChange(next);
+    else setLocalPreferences(next);
+  }
   const scroll = useRef<HTMLDivElement>(null);
   const columns = useMemo(
     () => articleColumns(timezone, open),
@@ -50,11 +74,32 @@ export function ArticleTable({
     state: {
       columnVisibility: visibility,
       columnOrder: order,
+      columnSizing: sizing,
       rowSelection: selection,
       sorting,
     },
-    onColumnVisibilityChange: setVisibility,
-    onColumnOrderChange: setOrder,
+    onColumnVisibilityChange: (updater) => {
+      const next =
+        typeof updater === "function" ? updater(visibility) : updater;
+      changeColumns(
+        complete.map((c) => ({
+          ...c,
+          visible: c.id === "title" || next[c.id] !== false,
+        })),
+      );
+    },
+    onColumnSizingChange: (updater) => {
+      const next = typeof updater === "function" ? updater(sizing) : updater;
+      changeColumns(
+        complete.map((c) => ({
+          ...c,
+          width: Math.min(
+            650,
+            Math.max(110, Math.round(next[c.id] ?? c.width)),
+          ),
+        })),
+      );
+    },
     onRowSelectionChange: setSelection,
   });
   const height = density === "compact" ? 48 : 68;
@@ -121,7 +166,9 @@ export function ArticleTable({
                         copy[index],
                         copy[index - 1],
                       ];
-                      setOrder(copy);
+                      changeColumns(
+                        copy.map((id) => complete.find((c) => c.id === id)!),
+                      );
                     }}
                   >
                     ←

@@ -76,7 +76,9 @@ dashboard_revisions = Table("dashboard_revisions", metadata,
 annotations = Table("annotations", metadata,
     Column("id", Text, primary_key=True), Column("owner_id", Text, ForeignKey("users.id"), nullable=False),
     Column("target_type", Text, nullable=False), Column("target_id", Text, nullable=False),
-    Column("time_range", JSONB), Column("body", Text, nullable=False), *times())
+    Column("time_range", JSONB), Column("body", Text, nullable=False),
+    Column("version", Integer, nullable=False, server_default="1"), *times(),
+    CheckConstraint("version > 0", name="ck_annotation_version"))
 Index("ix_annotation_target", annotations.c.target_type, annotations.c.target_id)
 audit_events = Table("audit_events", metadata,
     Column("id", Text, primary_key=True), Column("actor_id", Text, ForeignKey("users.id")),

@@ -1,0 +1,103 @@
+.workspace-panel {
+  border: 1px solid var(--line);
+  padding: 1.25rem;
+  margin: 1.25rem 0;
+  background: var(--panel);
+  border-left: 3px solid var(--accent);
+  overflow-wrap: anywhere;
+}
+.workspace-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+.workspace-heading h2,
+.annotations-panel h2 {
+  margin: 0.25rem 0;
+}
+.workspace-heading > p,
+.workspace-selection,
+.annotation-list span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.workspace-actions,
+.workspace-selection {
+  display: flex;
+  align-items: end;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 1rem;
+}
+.workspace-panel label {
+  display: grid;
+  gap: 0.35rem;
+}
+.workspace-panel input,
+.workspace-panel select,
+.workspace-panel textarea {
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 0.55rem;
+  max-width: 100%;
+}
+.workspace-panel textarea {
+  width: 100%;
+  resize: vertical;
+}
+.saved-view-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 1rem 0;
+}
+.saved-view-list button {
+  text-align: left;
+  min-width: 9rem;
+}
+.saved-view-list small {
+  display: block;
+  margin-top: 0.3rem;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.7rem;
+}
+.saved-view-list button[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.workspace-selection {
+  justify-content: space-between;
+}
+.workspace-conflict {
+  border-left: 3px solid var(--accent);
+  padding: 0.75rem;
+  margin-top: 1rem;
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+.annotation-list {
+  list-style: none;
+  padding: 0;
+}
+.annotation-list li {
+  border-bottom: 1px solid var(--line);
+  padding: 0.75rem 0;
+}
+.annotation-list p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .workspace-heading {
+    display: block;
+  }
+  .workspace-panel {
+    padding: 0.85rem;
+  }
+  .workspace-actions > * {
+    max-width: 100%;
+  }
+}

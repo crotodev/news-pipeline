@@ -11,6 +11,13 @@ export const columnLabels: Record<string, string> = {
   sentiment_score: "Sentiment",
   category_score: "Category",
 };
+export function defaultColumnPreferences(): import("../workspace/workspaceApi").ColumnPreference[] {
+  return Object.keys(columnLabels).map((id) => ({
+    id: id as import("../workspace/workspaceApi").ColumnPreference["id"],
+    visible: !["published_at", "received_at"].includes(id),
+    width: id === "title" ? 360 : 170,
+  }));
+}
 export function articleColumns(
   zone: string,
   open: (row: ArticleRow, element: HTMLElement) => void,

@@ -7,6 +7,7 @@ import { formatInstant } from "../../lib/filters";
 import { DataState } from "../../components/DataState";
 import { RevisionList } from "./RevisionList";
 import { LineageTimeline } from "./LineageTimeline";
+import { Annotations } from "../workspace/Annotations";
 const tabs = [
   "Body",
   "Model output",
@@ -271,6 +272,10 @@ export function ArticleDrawer({
                 />
               )}
             </section>
+            <Annotations
+              key={activeId}
+              target={{ target_type: "article", target_id: activeId }}
+            />
           </>
         )
       )}

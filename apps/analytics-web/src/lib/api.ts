@@ -72,7 +72,7 @@ export class ApiClient {
   setCsrf(token: string | null) {
     this.csrfToken = token;
   }
-  private async request<T>(
+  async request<T>(
     path: string,
     options: RequestInit = {},
     expire = true,

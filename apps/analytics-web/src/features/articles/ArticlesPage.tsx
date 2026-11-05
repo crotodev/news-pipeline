@@ -10,7 +10,10 @@ import { ArticleFilters } from "./ArticleFilters";
 import { ArticleTable } from "./ArticleTable";
 import { ArticleDrawer } from "./ArticleDrawer";
 import { cohortIdentity, decodeFilters, patchFilters } from "./filterCodec";
-import type { ArticleRow } from "./columns";
+import { defaultColumnPreferences, type ArticleRow } from "./columns";
+import { SavedViews } from "../workspace/SavedViews";
+import { Annotations } from "../workspace/Annotations";
+import { restoreViewParams } from "../workspace/workspaceApi";
 import "./articles.css";
 export function ArticlesPage() {
   const { api, identity } = useSession();
@@ -18,6 +21,9 @@ export function ArticlesPage() {
   const location = useLocation();
   const [anchor, setAnchor] = useState(() => new Date()),
     [selected, setSelected] = useState<string | null>(null);
+  const [columnPreferences, setColumnPreferences] = useState(
+    defaultColumnPreferences,
+  );
   const returnFocus = useRef<HTMLElement | null>(null),
     search = params.toString();
   const decoded = useMemo(() => {
@@ -86,6 +92,23 @@ export function ArticlesPage() {
           LIVE RESULTS · {filters.grain?.replaceAll("_", " ").toUpperCase()}
         </span>
       </div>
+      <SavedViews
+        filters={filters}
+        columns={columnPreferences}
+        onRestore={(view) => {
+          const stored = view.column_spec ?? [];
+          setColumnPreferences([
+            ...stored,
+            ...defaultColumnPreferences().filter(
+              (c) => !stored.some((s) => s.id === c.id),
+            ),
+          ]);
+          const restored = restoreViewParams(view);
+          if (params.has("timezone"))
+            restored.set("timezone", params.get("timezone")!);
+          update(restored);
+        }}
+      />
       <ArticleFilters key={search} params={params} onChange={update} />
       <div className="grain-bar">
         <label>
@@ -191,6 +214,8 @@ export function ArticlesPage() {
                 onSort={(sort) => update(patchFilters(params, { sort }))}
                 open={open}
                 timezone={zone}
+                preferences={columnPreferences}
+                onPreferencesChange={setColumnPreferences}
               />
             ) : (
               <DataState
@@ -255,6 +280,16 @@ export function ArticlesPage() {
             </div>
           </>
         )
+      )}
+      {filters.from && filters.to && (
+        <Annotations
+          key={filters.from + filters.to}
+          target={{
+            target_type: "time_window",
+            target_id: "window",
+            time_range: { from: filters.from, to: filters.to },
+          }}
+        />
       )}
       {selected && (
         <ArticleDrawer

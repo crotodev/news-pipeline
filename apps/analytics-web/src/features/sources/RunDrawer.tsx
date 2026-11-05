@@ -8,6 +8,7 @@ import {
   QueryState,
   Status,
 } from "../operations/OperationsShared";
+import { Annotations } from "../workspace/Annotations";
 export function RunDrawer({
   id,
   zone,
@@ -92,6 +93,10 @@ export function RunDrawer({
                 </div>
               ))}
             </dl>
+            <Annotations
+              key={id}
+              target={{ target_type: "run", target_id: id }}
+            />
             <h3>Correlated events · latest 50</h3>
             <EventsTable
               items={item.events ?? []}
