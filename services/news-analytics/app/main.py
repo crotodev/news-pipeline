@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.config import Settings
+from app.api.models import router as models_router
 from app.api.quality import router as quality_router
 from app.api.reviews import router as reviews_router
 from app.api.auth import router as auth_router
@@ -41,6 +42,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.login_limiter = LoginLimiter(settings.login_rate_limit, settings.login_rate_window_seconds,
                                           settings.login_rate_max_keys)
     install_problems(app)
+    app.include_router(models_router)
     app.include_router(quality_router)
     app.include_router(reviews_router)
     app.include_router(auth_router)

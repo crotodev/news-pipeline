@@ -1,0 +1,13 @@
+# Disposable Task18 browser fixture; reuses only the local Python3.11 test image.
+services:
+  tests:
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      ANALYTICS_TRUSTED_ORIGINS: '["http://127.0.0.1:3000"]'
+      ANALYTICS_LOGIN_RATE_LIMIT: "100"
+    volumes:
+      - ./services/news-analytics/app:/workspace/services/news-analytics/app:ro
+      - ./apps/analytics-web/tests/e2e/serve_models_api.py:/workspace/services/news-analytics/serve_models_api.py:ro
+    networks: [analytics-test, models-api]
+networks:
+  models-api: {}

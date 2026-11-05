@@ -10,7 +10,9 @@ import { SourcesPage } from "../features/sources/SourcesPage";
 import { EventsPage } from "../features/events/EventsPage";
 import { ContentDashboard } from "../features/insights/ContentDashboard";
 import { QualityPage } from "../features/quality/QualityPage";
+import { ModelsPage } from "../features/models/ModelsPage";
 const operationsPages = {
+  models: <ModelsPage />,
   quality: <QualityPage />,
   dashboards: <ContentDashboard />,
   overview: <OverviewPage />,

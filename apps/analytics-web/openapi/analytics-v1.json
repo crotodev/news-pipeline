@@ -174,7 +174,7 @@
           "distribution": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Distribution"
+                "$ref": "#/components/schemas/app__schemas__analytics__Distribution"
               },
               {
                 "type": "null"
@@ -2070,29 +2070,23 @@
       },
       "Distribution": {
         "properties": {
-          "max": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max"
+          "baseline_counts": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Baseline Counts",
+            "type": "array"
           },
-          "min": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Min"
+          "current_counts": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Current Counts",
+            "type": "array"
           },
-          "p50": {
+          "divergence": {
             "anyOf": [
               {
                 "type": "number"
@@ -2101,27 +2095,363 @@
                 "type": "null"
               }
             ],
-            "title": "P50"
+            "title": "Divergence"
           },
-          "p95": {
+          "logarithm_base": {
+            "title": "Logarithm Base",
+            "type": "integer"
+          },
+          "minimum_samples": {
+            "title": "Minimum Samples",
+            "type": "integer"
+          },
+          "reason": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "P95"
+            "title": "Reason"
+          },
+          "sample_counts": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Sample Counts",
+            "type": "array"
+          },
+          "smoothing_alpha": {
+            "title": "Smoothing Alpha",
+            "type": "number"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
           }
         },
         "required": [
-          "min",
-          "p50",
-          "p95",
-          "max"
+          "state",
+          "reason",
+          "divergence",
+          "sample_counts",
+          "minimum_samples",
+          "smoothing_alpha",
+          "logarithm_base"
         ],
         "title": "Distribution",
+        "type": "object"
+      },
+      "DriftResponse": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "baseline_filters": {
+            "$ref": "#/components/schemas/ArticleFilters"
+          },
+          "baseline_rows": {
+            "title": "Baseline Rows",
+            "type": "integer"
+          },
+          "bin_boundaries": {
+            "const": "lower_inclusive_upper_exclusive_last_inclusive",
+            "title": "Bin Boundaries",
+            "type": "string"
+          },
+          "bins": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Bins",
+            "type": "array"
+          },
+          "category": {
+            "$ref": "#/components/schemas/Distribution"
+          },
+          "comparison_policy": {
+            "const": "same_model_previous_equal_window",
+            "title": "Comparison Policy",
+            "type": "string"
+          },
+          "confidence": {
+            "$ref": "#/components/schemas/Distribution"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/DatasetCoverage"
+          },
+          "current_rows": {
+            "title": "Current Rows",
+            "type": "integer"
+          },
+          "excluded_confidence": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Excluded Confidence",
+            "type": "array"
+          },
+          "excluded_labels": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Excluded Labels",
+            "type": "array"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/ArticleFilters"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "model_version_id": {
+            "title": "Model Version Id",
+            "type": "string"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "watermark": {
+            "title": "Watermark",
+            "type": "string"
+          },
+          "watermark_scope": {
+            "const": "database",
+            "title": "Watermark Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "as_of",
+          "observed_at",
+          "coverage",
+          "warnings",
+          "watermark",
+          "watermark_scope",
+          "model_version_id",
+          "kind",
+          "filters",
+          "baseline_filters",
+          "comparison_policy",
+          "labels",
+          "bins",
+          "bin_boundaries",
+          "category",
+          "confidence",
+          "current_rows",
+          "baseline_rows",
+          "excluded_labels",
+          "excluded_confidence"
+        ],
+        "title": "DriftResponse",
+        "type": "object"
+      },
+      "EvaluationResponse": {
+        "properties": {
+          "accuracy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accuracy"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/DatasetCoverage"
+          },
+          "dimension": {
+            "title": "Dimension",
+            "type": "string"
+          },
+          "evidence_policy": {
+            "const": "immutable_review_version_exact_prediction_context",
+            "title": "Evidence Policy",
+            "type": "string"
+          },
+          "excluded": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Excluded",
+            "type": "array"
+          },
+          "matrix": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixCell"
+            },
+            "title": "Matrix",
+            "type": "array"
+          },
+          "model_version_id": {
+            "title": "Model Version Id",
+            "type": "string"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "sample_count": {
+            "title": "Sample Count",
+            "type": "integer"
+          },
+          "selected": {
+            "items": {
+              "$ref": "#/components/schemas/EvaluationSample"
+            },
+            "title": "Selected",
+            "type": "array"
+          },
+          "selection": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewSelection"
+            },
+            "title": "Selection",
+            "type": "array"
+          },
+          "selection_policy": {
+            "const": "client_selected_no_probability_claim",
+            "title": "Selection Policy",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "watermark": {
+            "title": "Watermark",
+            "type": "string"
+          },
+          "watermark_scope": {
+            "const": "database",
+            "title": "Watermark Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "as_of",
+          "observed_at",
+          "coverage",
+          "warnings",
+          "watermark",
+          "watermark_scope",
+          "model_version_id",
+          "dimension",
+          "selection",
+          "selection_policy",
+          "evidence_policy",
+          "sample_count",
+          "accuracy",
+          "matrix",
+          "selected",
+          "excluded"
+        ],
+        "title": "EvaluationResponse",
+        "type": "object"
+      },
+      "EvaluationSample": {
+        "properties": {
+          "actual": {
+            "title": "Actual",
+            "type": "string"
+          },
+          "predicted": {
+            "title": "Predicted",
+            "type": "string"
+          },
+          "result_id": {
+            "title": "Result Id",
+            "type": "string"
+          },
+          "review_id": {
+            "title": "Review Id",
+            "type": "string"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "sample_provenance": {
+            "additionalProperties": true,
+            "title": "Sample Provenance",
+            "type": "object"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "review_id",
+          "version",
+          "revision_id",
+          "result_id",
+          "actual",
+          "predicted",
+          "sample_provenance"
+        ],
+        "title": "EvaluationSample",
         "type": "object"
       },
       "EventPage": {
@@ -2479,6 +2809,29 @@
         "title": "LogoutResponse",
         "type": "object"
       },
+      "MatrixCell": {
+        "properties": {
+          "actual": {
+            "title": "Actual",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "predicted": {
+            "title": "Predicted",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actual",
+          "predicted",
+          "count"
+        ],
+        "title": "MatrixCell",
+        "type": "object"
+      },
       "MetricDefinition": {
         "properties": {
           "denominator": {
@@ -2683,6 +3036,189 @@
         "title": "MetricsView",
         "type": "object"
       },
+      "ModelDetailResponse": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/DatasetCoverage"
+          },
+          "item": {
+            "$ref": "#/components/schemas/ModelItem"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "review_choices": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewChoice"
+            },
+            "title": "Review Choices",
+            "type": "array"
+          },
+          "reviews_truncated": {
+            "title": "Reviews Truncated",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "watermark": {
+            "title": "Watermark",
+            "type": "string"
+          },
+          "watermark_scope": {
+            "const": "database",
+            "title": "Watermark Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "as_of",
+          "observed_at",
+          "coverage",
+          "warnings",
+          "watermark",
+          "watermark_scope",
+          "item",
+          "review_choices",
+          "reviews_truncated"
+        ],
+        "title": "ModelDetailResponse",
+        "type": "object"
+      },
+      "ModelItem": {
+        "properties": {
+          "artifact_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Hash"
+          },
+          "config_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Version"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "preprocessing_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preprocessing Version"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "tokenizer_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokenizer Version"
+          },
+          "training_link_state": {
+            "enum": [
+              "unknown",
+              "verified_export"
+            ],
+            "title": "Training Link State",
+            "type": "string"
+          },
+          "training_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Run Id"
+          },
+          "version_state": {
+            "enum": [
+              "known",
+              "unregistered",
+              "legacy_unknown"
+            ],
+            "title": "Version State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "artifact_hash",
+          "labels",
+          "version_state",
+          "role",
+          "source",
+          "training_link_state"
+        ],
+        "title": "ModelItem",
+        "type": "object"
+      },
       "ModelVersionCohort": {
         "additionalProperties": false,
         "properties": {
@@ -2719,6 +3255,74 @@
           "version"
         ],
         "title": "ModelVersionCohort",
+        "type": "object"
+      },
+      "ModelsResponse": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/DatasetCoverage"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ModelItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "watermark": {
+            "title": "Watermark",
+            "type": "string"
+          },
+          "watermark_scope": {
+            "const": "database",
+            "title": "Watermark Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "as_of",
+          "observed_at",
+          "coverage",
+          "warnings",
+          "watermark",
+          "watermark_scope",
+          "items",
+          "truncated"
+        ],
+        "title": "ModelsResponse",
         "type": "object"
       },
       "OperationalCoverage": {
@@ -3354,6 +3958,57 @@
         "title": "QuarantineResponse",
         "type": "object"
       },
+      "ReviewChoice": {
+        "properties": {
+          "dimension": {
+            "title": "Dimension",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "result_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Id"
+          },
+          "review_id": {
+            "title": "Review Id",
+            "type": "string"
+          },
+          "reviewed_at": {
+            "format": "date-time",
+            "title": "Reviewed At",
+            "type": "string"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "review_id",
+          "version",
+          "revision_id",
+          "result_id",
+          "label",
+          "dimension",
+          "reviewed_at"
+        ],
+        "title": "ReviewChoice",
+        "type": "object"
+      },
       "ReviewEvidence": {
         "additionalProperties": false,
         "description": "Required exact context returned by the displayed article detail.",
@@ -3545,6 +4200,28 @@
           "rule_version"
         ],
         "title": "ReviewSample",
+        "type": "object"
+      },
+      "ReviewSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "review_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Review Id",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "review_id",
+          "version"
+        ],
+        "title": "ReviewSelection",
         "type": "object"
       },
       "ReviewWrite": {
@@ -4044,6 +4721,125 @@
         "title": "TimeBucketing",
         "type": "object"
       },
+      "TrainingRunItem": {
+        "properties": {
+          "dataset": {
+            "additionalProperties": true,
+            "title": "Dataset",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "metrics": {
+            "additionalProperties": true,
+            "title": "Metrics",
+            "type": "object"
+          },
+          "model_version_id": {
+            "title": "Model Version Id",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": true,
+            "title": "Parameters",
+            "type": "object"
+          },
+          "provenance": {
+            "additionalProperties": true,
+            "title": "Provenance",
+            "type": "object"
+          },
+          "series": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Series",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "model_version_id",
+          "dataset",
+          "parameters",
+          "metrics",
+          "series",
+          "provenance"
+        ],
+        "title": "TrainingRunItem",
+        "type": "object"
+      },
+      "TrainingRunsResponse": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/DatasetCoverage"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingRunItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "watermark": {
+            "title": "Watermark",
+            "type": "string"
+          },
+          "watermark_scope": {
+            "const": "database",
+            "title": "Watermark Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "as_of",
+          "observed_at",
+          "coverage",
+          "warnings",
+          "watermark",
+          "watermark_scope",
+          "items",
+          "truncated"
+        ],
+        "title": "TrainingRunsResponse",
+        "type": "object"
+      },
       "UserResponse": {
         "properties": {
           "email": {
@@ -4098,6 +4894,62 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "app__schemas__analytics__Distribution": {
+        "properties": {
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "p50": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P50"
+          },
+          "p95": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95"
+          }
+        },
+        "required": [
+          "min",
+          "p50",
+          "p95",
+          "max"
+        ],
+        "title": "Distribution",
         "type": "object"
       }
     }
@@ -4446,6 +5298,152 @@
         "summary": "Me"
       }
     },
+    "/api/v1/models": {
+      "get": {
+        "operationId": "catalog_api_v1_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Catalog"
+      }
+    },
+    "/api/v1/models/{id}": {
+      "get": {
+        "operationId": "detail_api_v1_models__id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelDetailResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Detail"
+      }
+    },
+    "/api/v1/models/{id}/drift": {
+      "get": {
+        "operationId": "drift_api_v1_models__id__drift_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriftResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Drift"
+      }
+    },
+    "/api/v1/models/{id}/evaluation": {
+      "get": {
+        "operationId": "evaluation_api_v1_models__id__evaluation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "selection",
+            "required": true,
+            "schema": {
+              "maxLength": 16384,
+              "minLength": 2,
+              "title": "Selection",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Evaluation"
+      }
+    },
     "/api/v1/operations/metrics/{name}": {
       "get": {
         "operationId": "metrics_api_v1_operations_metrics__name__get",
@@ -4726,6 +5724,24 @@
           }
         },
         "summary": "Batches"
+      }
+    },
+    "/api/v1/training-runs": {
+      "get": {
+        "operationId": "training_api_v1_training_runs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingRunsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Training"
       }
     },
     "/health": {

@@ -12,6 +12,13 @@ export type ArticleQuery = Partial<
   Schema["ArticleFilters"] & Schema["ArticlePage"]
 >;
 export type ArticleList = Schema["ArticleListResponse"];
+export type ModelsResponse = Schema["ModelsResponse"];
+export type ModelDetailResponse = Schema["ModelDetailResponse"];
+export type ModelItem = Schema["ModelItem"];
+export type TrainingRunsResponse = Schema["TrainingRunsResponse"];
+export type DriftResponse = Schema["DriftResponse"];
+export type EvaluationResponse = Schema["EvaluationResponse"];
+export type ReviewSelection = Schema["ReviewSelection"];
 export type QualityResponse = Schema["QualityResponse"];
 export type ReviewSample = Omit<Schema["ReviewSample"], "filters"> & {
   filters: ArticleQuery;
@@ -187,6 +194,37 @@ export class ApiClient {
     if (data.auth_mode !== "local" && data.auth_mode !== "oidc")
       throw new Error("Capability response is invalid.");
     return data as unknown as Capabilities;
+  }
+  models(signal?: AbortSignal) {
+    return this.request<ModelsResponse>("/models", { signal });
+  }
+  model(id: string, signal?: AbortSignal) {
+    return this.request<ModelDetailResponse>(
+      "/models/" + encodeURIComponent(id),
+      { signal },
+    );
+  }
+  trainingRuns(signal?: AbortSignal) {
+    return this.request<TrainingRunsResponse>("/training-runs", { signal });
+  }
+  modelDrift(id: string, filters: ArticleQuery, signal?: AbortSignal) {
+    return this.request<DriftResponse>(
+      "/models/" + encodeURIComponent(id) + "/drift?" + articleParams(filters),
+      { signal },
+    );
+  }
+  modelEvaluation(
+    id: string,
+    selection: ReviewSelection[],
+    signal?: AbortSignal,
+  ) {
+    return this.request<EvaluationResponse>(
+      "/models/" +
+        encodeURIComponent(id) +
+        "/evaluation?" +
+        new URLSearchParams({ selection: JSON.stringify(selection) }),
+      { signal },
+    );
   }
   articles(filters: ArticleQuery = {}, signal?: AbortSignal) {
     return this.request<ArticleList>("/articles?" + articleParams(filters), {

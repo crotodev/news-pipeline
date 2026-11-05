@@ -1,0 +1,177 @@
+.models-page {
+  max-width: 1500px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.models-context {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.model-inventory {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 18px;
+  margin: 24px 0;
+}
+.model-card {
+  border-top: 3px solid var(--ink);
+  padding: 22px;
+  background: var(--panel);
+  min-width: 0;
+}
+.model-card.selected {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+}
+.model-card h2 {
+  font-size: 1.35rem;
+  font-weight: 500;
+}
+.model-hash {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 0.78rem;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.model-labels {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+}
+.model-labels span {
+  border: 1px solid var(--line);
+  padding: 4px 7px;
+  font-size: 0.82rem;
+}
+.model-detail {
+  border-top: 1px solid var(--ink);
+  padding: 24px 0;
+  margin-top: 32px;
+}
+.model-digests {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.model-digests dt {
+  font-size: 0.78rem;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.model-digests dd {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+  font-size: 0.78rem;
+}
+.model-distributions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.model-distribution {
+  background: var(--panel);
+  padding: 20px;
+  min-width: 0;
+}
+.model-divergence strong {
+  font:
+    2.4rem "IBM Plex Mono",
+    monospace;
+  display: block;
+  color: var(--accent);
+}
+.model-table-scroll {
+  overflow: auto;
+}
+.models-page table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.models-page th,
+.models-page td {
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.models-page caption {
+  text-align: left;
+  color: var(--muted);
+  padding: 12px 0;
+}
+.model-evaluation {
+  padding-top: 24px;
+}
+.model-evaluation fieldset {
+  border: 1px solid var(--line);
+  margin: 24px 0;
+  max-height: 340px;
+  overflow: auto;
+}
+.review-choice {
+  display: flex;
+  gap: 12px;
+  align-items: start;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.review-choice input {
+  width: 20px;
+  flex-shrink: 0;
+}
+.review-choice small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.72rem;
+  margin-top: 6px;
+}
+.models-page pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.72rem;
+  max-height: 300px;
+  overflow: auto;
+}
+.training-history {
+  margin-top: 40px;
+  border-top: 3px solid var(--ink);
+  padding-top: 24px;
+}
+.training-run {
+  background: var(--panel);
+  padding: 24px;
+  margin: 18px 0;
+}
+.training-run dd {
+  margin-left: 0;
+  overflow-wrap: anywhere;
+}
+.training-run dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.training-run dl > div {
+  display: inline-block;
+  margin: 6px 30px 6px 0;
+}
+.selected-evaluation {
+  margin-top: 24px;
+}
+@media (max-width: 780px) {
+  .model-distributions,
+  .model-digests {
+    grid-template-columns: 1fr;
+  }
+  .model-card {
+    padding: 16px;
+  }
+  .model-evaluation fieldset {
+    padding: 10px;
+  }
+  .models-page .page-heading {
+    align-items: start;
+    gap: 12px;
+  }
+}

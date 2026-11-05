@@ -1,5 +1,12 @@
 import type { ArticleQuery, OperationsQuery, AnalyticsQuery } from "./api";
 export const queryKeys = {
+  models: ["models"] as const,
+  model: (id: string) => ["model", id] as const,
+  trainingRuns: ["training-runs"] as const,
+  modelDrift: (id: string, filters: ArticleQuery) =>
+    ["model-drift", id, filters] as const,
+  modelEvaluation: (id: string, selection: unknown) =>
+    ["model-evaluation", id, selection] as const,
   analyticsCatalog: ["analytics-catalog"] as const,
   analytics: (spec: AnalyticsQuery) => ["analytics", spec] as const,
   quality: (filters: ArticleQuery) => ["quality", filters] as const,
