@@ -22,6 +22,8 @@ export function DashboardsPage() {
     params.get("workspace") === "saved";
   const [pages, setPages] = useState<(string | null)[]>([null]),
     [dirty, setDirty] = useState(false),
+    [busy, setBusy] = useState(false),
+    [editorEpoch, setEditorEpoch] = useState(0),
     [pending, setPending] = useState<(() => void) | null>(null);
   const cursor = pages[pages.length - 1];
   const catalog = useQuery({
@@ -70,6 +72,7 @@ export function DashboardsPage() {
     }
   }, [search]);
   function change(action: () => void) {
+    if (busy) return;
     if (dirty) setPending(() => action);
     else action();
   }
@@ -85,7 +88,6 @@ export function DashboardsPage() {
       next.set("composer", "new");
     }
     setParams(next);
-    setDirty(false);
   }
   function saved(item: DashboardItem) {
     cache.setQueryData(["composer-dashboard", item.id], {
@@ -99,6 +101,7 @@ export function DashboardsPage() {
     <>
       <nav className="composer-navigation" aria-label="Dashboard workspaces">
         <button
+          disabled={busy}
           aria-pressed={!savedMode}
           onClick={() =>
             change(() => {
@@ -107,13 +110,13 @@ export function DashboardsPage() {
               next.delete("composer");
               next.delete("workspace");
               setParams(next);
-              setDirty(false);
             })
           }
         >
           Built-in dashboards
         </button>
         <button
+          disabled={busy}
           aria-pressed={savedMode}
           onClick={() =>
             change(() => {
@@ -137,7 +140,7 @@ export function DashboardsPage() {
             <div className="section-heading">
               <h2>Saved dashboards</h2>
               {identity?.permissions.includes("analyze") && (
-                <button onClick={() => change(() => open())}>
+                <button disabled={busy} onClick={() => change(() => open())}>
                   New dashboard
                 </button>
               )}
@@ -173,6 +176,7 @@ export function DashboardsPage() {
                     list.data.items.map((item) => (
                       <button
                         key={item.id}
+                        disabled={busy}
                         aria-pressed={item.id === id}
                         onClick={() => change(() => open(item))}
                       >
@@ -243,11 +247,12 @@ export function DashboardsPage() {
           ) : catalog.data &&
             ((id && selected.data) || params.get("composer") === "new") ? (
             <DashboardEditor
-              key={id || "new"}
+              key={`${id || "new"}:${editorEpoch}`}
               item={selected.data?.item || null}
               catalog={catalog.data}
               onSaved={saved}
               onDirtyChange={setDirty}
+              onBusyChange={setBusy}
               globalFilters={context.global}
               windowRange={
                 params.get("range") ||
@@ -279,7 +284,7 @@ export function DashboardsPage() {
               onClick={() => {
                 const action = pending;
                 setPending(null);
-                setDirty(false);
+                setEditorEpoch((epoch) => epoch + 1);
                 action();
               }}
             >

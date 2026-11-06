@@ -39,16 +39,19 @@ test("real authenticated composer persists exact queries and keyboard layout, pu
     name: "Widget: Source comparison",
     exact: true,
   });
+  await widget
+    .getByRole("button", { name: "Edit widget", exact: true })
+    .focus();
+  await page.keyboard.press("Enter");
   await widget.getByRole("button", { name: "Move right", exact: true }).focus();
   await page.keyboard.press("Enter");
   await widget.getByRole("button", { name: "Narrower", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(widget).toHaveAttribute("data-x", "1");
   await expect(widget).toHaveAttribute("data-width", "5");
-  await widget
-    .getByRole("button", { name: "Edit widget", exact: true })
-    .focus();
-  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Save draft", exact: true }),
+  ).toBeEnabled();
   await page
     .getByLabel("Widget title", { exact: true })
     .fill("Climate sources");
@@ -93,6 +96,47 @@ test("real authenticated composer persists exact queries and keyboard layout, pu
   await expect(
     climate.getByRole("table", { name: "Climate sources data", exact: true }),
   ).toBeVisible();
+  // Confirmed discard must reset the same editor instance and re-arm the next edit.
+  for (const target of ["same dashboard", "Saved dashboards"]) {
+    await page
+      .getByLabel("Dashboard title", { exact: true })
+      .fill("Discard this title");
+    await (
+      target === "same dashboard"
+        ? page.getByRole("button", { name: /Morning signal desk shared/ })
+        : page.getByRole("button", { name: "Saved dashboards", exact: true })
+    ).click();
+    await page
+      .getByRole("button", { name: "Discard and continue", exact: true })
+      .click();
+    await expect(
+      page.getByLabel("Dashboard title", { exact: true }),
+    ).toHaveValue("Morning signal desk");
+    await page
+      .getByLabel("Dashboard title", { exact: true })
+      .fill("Later guarded title");
+    await page
+      .getByRole("button", { name: "New dashboard", exact: true })
+      .click();
+    await expect(
+      page.getByRole("dialog", {
+        name: "Discard unsaved changes?",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Keep editing", exact: true })
+      .click();
+    await expect(
+      page.getByLabel("Dashboard title", { exact: true }),
+    ).toHaveValue("Later guarded title");
+    await page
+      .getByRole("button", { name: "Discard changes", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Discard and continue", exact: true })
+      .click();
+  }
   const query = queries.filter((q) => q.filters.q === "Climate").at(-1)!;
   expect(Date.parse(query.filters.to) - Date.parse(query.filters.from)).toBe(
     86400000,

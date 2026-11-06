@@ -64,6 +64,7 @@ export function DashboardEditor({
   catalog,
   onSaved,
   onDirtyChange,
+  onBusyChange,
   globalFilters = {},
   search = "",
   windowRange = "7d",
@@ -72,6 +73,7 @@ export function DashboardEditor({
   catalog: AnalyticsCatalog;
   onSaved: (item: DashboardItem) => void;
   onDirtyChange?: (dirty: boolean) => void;
+  onBusyChange?: (busy: boolean) => void;
   globalFilters?: NonNullable<AnalyticsQuery["filters"]>;
   search?: string;
   windowRange?: string;
@@ -127,11 +129,16 @@ export function DashboardEditor({
     onSaved(next);
   }
   function guarded(action: () => void) {
+    if (busy) return;
     if (dirty) {
       pendingRef.current = action;
       setPending(() => action);
     } else action();
   }
+  useEffect(() => {
+    onBusyChange?.(busy);
+    return () => onBusyChange?.(false);
+  }, [busy, onBusyChange]);
   useEffect(() => {
     onDirtyChange?.(dirty);
     return () => onDirtyChange?.(false);
@@ -226,8 +233,10 @@ export function DashboardEditor({
   }
   const edited = draft.document.widgets.find((w) => w.id === editing);
   return (
-    <section
-      className="composer-editor"
+    <fieldset
+      role="region"
+      disabled={busy}
+      className="composer-editor composer-mutation-fields"
       aria-label="Dashboard composer"
       aria-busy={busy}
     >
@@ -426,7 +435,7 @@ export function DashboardEditor({
             changeDocument({
               ...draft.document,
               widgets: draft.document.widgets.map((w) =>
-                w.id === value.id ? value : w,
+                w.id === edited.id ? { ...w, ...value } : w,
               ),
             });
             setEditing(null);
@@ -632,7 +641,7 @@ export function DashboardEditor({
           </section>
         </div>
       )}
-    </section>
+    </fieldset>
   );
 }
 export type RevisionItem = components["schemas"]["RevisionItem"];

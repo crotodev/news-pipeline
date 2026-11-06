@@ -86,6 +86,12 @@ export function validateWidget(
   }
   return "";
 }
+type WidgetEdits = Pick<DashboardWidget, "title" | "query" | "config">;
+const editableFields = ({
+  title,
+  query,
+  config,
+}: DashboardWidget): WidgetEdits => ({ title, query, config });
 export function WidgetQueryEditor({
   widget,
   catalog,
@@ -95,19 +101,22 @@ export function WidgetQueryEditor({
 }: {
   widget: DashboardWidget;
   catalog: AnalyticsCatalog;
-  onApply: (widget: DashboardWidget) => void;
+  onApply: (edits: WidgetEdits) => void;
   onCancel: () => void;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const [draft, setDraft] = useState(() => structuredClone(widget));
-  const dirty = JSON.stringify(draft) !== JSON.stringify(widget);
+  const [draft, setDraft] = useState(() =>
+    structuredClone(editableFields(widget)),
+  );
+  const dirty =
+    JSON.stringify(draft) !== JSON.stringify(editableFields(widget));
   useEffect(() => {
     onDirtyChange?.(dirty);
     return () => onDirtyChange?.(false);
   }, [dirty, onDirtyChange]);
   const query = draft.query,
     definition = catalog.metrics.find((m) => m.id === query.metric),
-    error = validateWidget(draft, catalog);
+    error = validateWidget({ ...widget, ...draft }, catalog);
   const change = (patch: Partial<AnalyticsQuery>) =>
     setDraft({ ...draft, query: widgetQuery({ ...query, ...patch }) });
   const filters = query.filters || widgetQuery().filters!;

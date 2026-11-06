@@ -8,6 +8,7 @@ import {
   type AnalyticsCatalog,
   type AnalyticsQuery,
 } from "../../lib/api";
+import { DashboardsPage } from "./DashboardsPage";
 import { DashboardEditor } from "./DashboardEditor";
 import { WidgetQueryEditor, validateWidget } from "./WidgetQueryEditor";
 import {
@@ -64,7 +65,8 @@ const catalog = {
   },
   lexical_policy: {},
 } as unknown as AnalyticsCatalog;
-function mount(item?: DashboardItem, mode = "ok") {
+function mount(item?: DashboardItem, mode = "ok", page = false) {
+  let releaseMutation: (() => void) | undefined;
   let current = item;
   const calls: { path: string; options: RequestInit }[] = [];
   const fetcher = vi.fn(
@@ -84,6 +86,14 @@ function mount(item?: DashboardItem, mode = "ok") {
           permissions: ["read", "analyze"],
           csrf_token: "csrf",
           timezone: "UTC",
+        };
+      else if (path.endsWith("/analytics/catalog")) body = catalog;
+      else if (path.includes("/dashboards?") && !options.method)
+        body = {
+          items: current ? [current] : [],
+          request_id: "r",
+          next_cursor: null,
+          refresh_required: false,
         };
       else if (path.endsWith("/analytics/query")) {
         const spec = JSON.parse(String(options.body));
@@ -123,6 +133,8 @@ function mount(item?: DashboardItem, mode = "ok") {
           refresh_required: false,
         };
       else if (options.method === "POST" || options.method === "PUT") {
+        if (mode === "deferred")
+          await new Promise<void>((resolve) => (releaseMutation = resolve));
         if (mode === "conflict" && options.method === "PUT") {
           status = 409;
           body = { detail: "Resource changed", request_id: "conflict" };
@@ -148,17 +160,23 @@ function mount(item?: DashboardItem, mode = "ok") {
     },
   );
   render(
-    <MemoryRouter>
+    <MemoryRouter
+      initialEntries={page ? ["/dashboards?dashboard=saved"] : undefined}
+    >
       <AppProviders client={new ApiClient(fetcher)}>
-        <DashboardEditor
-          item={item ?? null}
-          catalog={catalog}
-          onSaved={() => {}}
-        />
+        {page ? (
+          <DashboardsPage />
+        ) : (
+          <DashboardEditor
+            item={item ?? null}
+            catalog={catalog}
+            onSaved={() => {}}
+          />
+        )}
       </AppProviders>
     </MemoryRouter>,
   );
-  return { calls, current: () => current };
+  return { calls, current: () => current, release: () => releaseMutation?.() };
 }
 const saved = (): DashboardItem => ({
   id: "saved",
@@ -653,4 +671,157 @@ it("keeps unapplied query changes when switching to another widget until explici
     screen.getByRole("button", { name: "Discard and continue" }),
   );
   expect(screen.getByLabelText("Widget title")).toHaveValue("Categories");
+});
+
+describe("review regressions", () => {
+  it.each(["Save draft", "Publish saved revision"])(
+    "freezes every draft control until deferred %s completes",
+    async (action) => {
+      const state = mount(saved(), "deferred");
+      await screen.findByLabelText("Dashboard title");
+      if (action === "Save draft")
+        await userEvent.type(
+          screen.getByLabelText("Dashboard title"),
+          " submitted",
+        );
+      const widget = screen.getAllByRole("region", { name: /Widget:/ })[0];
+      await userEvent.click(
+        within(widget).getByRole("button", { name: "Edit widget" }),
+      );
+      const submittedTitle = (
+        screen.getByLabelText("Dashboard title") as HTMLInputElement
+      ).value;
+      await userEvent.click(screen.getByRole("button", { name: action }));
+      for (const control of screen
+        .getByRole("region", { name: "Dashboard composer" })
+        .querySelectorAll("input,select,button"))
+        expect(control).toBeDisabled();
+      await userEvent.type(
+        screen.getByLabelText("Dashboard title"),
+        " too late",
+      );
+      await userEvent.click(
+        within(widget).getByRole("button", { name: "Move right" }),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Add widget" }));
+      expect(screen.getByLabelText("Dashboard title")).toHaveValue(
+        submittedTitle,
+      );
+      expect(widget).toHaveAttribute("data-x", "0");
+      expect(screen.getByText("3 / 24 widgets")).toBeVisible();
+      state.release();
+      await waitFor(() =>
+        expect(
+          screen.getByRole("region", { name: "Dashboard composer" }),
+        ).toHaveAttribute("aria-busy", "false"),
+      );
+      expect(screen.getByLabelText("Dashboard title")).toHaveValue(
+        submittedTitle,
+      );
+      await userEvent.type(
+        screen.getByLabelText("Dashboard title"),
+        " after completion",
+      );
+      expect(
+        screen.getByRole("status", { name: "Save status" }),
+      ).toHaveTextContent("Unsaved changes");
+    },
+  );
+  it("merges query edits into the latest moved resized and reordered widget before saving", async () => {
+    const state = mount(saved());
+    await screen.findByLabelText("Dashboard title");
+    let widgets = screen.getAllByRole("region", { name: /Widget:/ });
+    const volume = widgets[0];
+    await userEvent.click(
+      within(volume).getByRole("button", { name: "Edit widget" }),
+    );
+    await userEvent.click(
+      within(volume).getByRole("button", { name: "Move right" }),
+    );
+    await userEvent.click(
+      within(volume).getByRole("button", { name: "Narrower" }),
+    );
+    await userEvent.click(
+      within(volume).getByRole("button", { name: "Move later" }),
+    );
+    expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled();
+    await userEvent.type(screen.getByLabelText("Widget title"), " revised");
+    await userEvent.click(screen.getByRole("button", { name: "Apply widget" }));
+    widgets = screen.getAllByRole("region", { name: /Widget:/ });
+    expect(widgets[0]).toHaveAccessibleName("Widget: Categories");
+    expect(widgets[0]).toHaveAttribute("data-x", "1");
+    expect(widgets[0]).toHaveAttribute("data-width", "5");
+    expect(widgets[1]).toHaveAccessibleName("Widget: Article volume revised");
+    expect(widgets[1]).toHaveAttribute("data-x", "6");
+    await userEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(state.current()?.version).toBe(2));
+    expect(
+      state
+        .current()
+        ?.document.widgets?.map((w) => [w.title, w.layout?.x, w.layout?.width]),
+    ).toEqual([
+      ["Categories", 1, 5],
+      ["Article volume revised", 6, 6],
+      ["Sentiment labels", 0, 6],
+    ]);
+  });
+  it.each(["same dashboard", "Saved dashboards tab"])(
+    "really discards through %s and guards the next edited navigation",
+    async (target) => {
+      mount(saved(), "ok", true);
+      await screen.findByLabelText("Dashboard title");
+      await userEvent.type(
+        screen.getByLabelText("Dashboard title"),
+        " unsaved",
+      );
+      await userEvent.click(
+        target === "same dashboard"
+          ? screen.getByRole("button", { name: /Desk\s*private/ })
+          : screen.getByRole("button", {
+              name: "Saved dashboards",
+            }),
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "Discard and continue" }),
+      );
+      await waitFor(() =>
+        expect(screen.getByLabelText("Dashboard title")).toHaveValue("Desk"),
+      );
+      expect(
+        screen.getByRole("status", { name: "Save status" }),
+      ).toHaveTextContent("Saved");
+      await userEvent.type(screen.getByLabelText("Dashboard title"), " newer");
+      await userEvent.click(
+        screen.getByRole("button", { name: "New dashboard" }),
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Discard unsaved changes?" }),
+      ).toBeVisible();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Keep editing" }),
+      );
+      expect(screen.getByLabelText("Dashboard title")).toHaveValue(
+        "Desk newer",
+      );
+    },
+  );
+});
+
+it("blocks library and tab changes during an in-flight dashboard save", async () => {
+  const state = mount(saved(), "deferred", true);
+  await screen.findByLabelText("Dashboard title");
+  await userEvent.type(screen.getByLabelText("Dashboard title"), " pending");
+  await userEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  for (const control of [
+    screen.getByRole("button", { name: "New dashboard" }),
+    screen.getByRole("button", { name: /Desk\s*private/ }),
+    screen.getByRole("button", { name: "Saved dashboards" }),
+    screen.getByRole("button", { name: "Built-in dashboards" }),
+  ])
+    expect(control).toBeDisabled();
+  state.release();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "New dashboard" })).toBeEnabled(),
+  );
+  expect(screen.getByLabelText("Dashboard title")).toHaveValue("Desk pending");
 });
