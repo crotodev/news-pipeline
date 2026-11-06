@@ -1,4 +1,4 @@
-"""Execute after claim commits; join active work before publishing any finish."""
+"""Execute after claim commits; keep leases alive until active work has joined."""
 import asyncio
 from contextlib import suppress
 from dataclasses import dataclass
@@ -13,11 +13,11 @@ class LeaseLost(Exception):
 
 
 class JobCancelled(Exception):
-    """A handler acknowledgement that its effects are stopped/quiescent.
+    """Handler acknowledgement that its effects are stopped/quiescent.
 
-    A handler may let checkpoint() raise this only when it can unwind without
-    leaving unconfirmed effects, or raise it after explicitly stopping them.
-    Cancelling an asyncio task alone does not establish this for unsafe effects.
+    Allow checkpoint() to raise this only where unwinding confirms quiescence,
+    or raise it after explicitly stopping effects. Task cancellation alone does
+    not establish this for unsafe remote effects.
     """
 
 
@@ -28,7 +28,6 @@ class JobContext:
     lease_seconds: float
 
     async def checkpoint(self):
-        """Handler checkpoint: JobCancelled acknowledges cooperative quiescence."""
         cancelled = await self.store.heartbeat(self.lease,lease_seconds=self.lease_seconds)
         if cancelled is None:
             raise LeaseLost()
@@ -41,24 +40,28 @@ class Worker:
         store._validate_lease(owner,lease_seconds)
         self.store,self.owner,self.lease_seconds = store,owner,lease_seconds
 
-    async def _watch(self, context):
+    async def _watch(self, context, cancellation):
         while True:
             await asyncio.sleep(self.lease_seconds/3)
-            await context.checkpoint()
+            cancelled = await self.store.heartbeat(context.lease,lease_seconds=self.lease_seconds)
+            if cancelled is None:
+                raise LeaseLost()
+            if cancelled:
+                # Notify execution, but keep renewing until cleanup is joined.
+                cancellation.set()
 
     async def run_once(self) -> bool:
         lease = await self.store.claim(self.owner,lease_seconds=self.lease_seconds)
         if lease is None:
             return False
         context=JobContext(self.store,lease,self.lease_seconds)
-        execution=monitor=None
+        execution=monitor=cancellation_wait=None
         spec=None
         outcome='failed'
         artifact_id=None
         cancellation_confirmed=False
         try:
             try:
-                # Capture the actual handler we will call after this transaction.
                 spec=self.store.registry.require(lease.kind)
             except Problem:
                 outcome='unsupported'
@@ -67,11 +70,15 @@ class Worker:
                     return True
                 payload=spec.validate_wire(lease.payload)
                 await context.checkpoint()
+                cancellation=asyncio.Event()
                 execution=asyncio.create_task(spec.run(context,payload))
-                monitor=asyncio.create_task(self._watch(context))
-                done,_=await asyncio.wait((execution,monitor),return_when=asyncio.FIRST_COMPLETED)
+                monitor=asyncio.create_task(self._watch(context,cancellation))
+                cancellation_wait=asyncio.create_task(cancellation.wait())
+                done,_=await asyncio.wait((execution,monitor,cancellation_wait),return_when=asyncio.FIRST_COMPLETED)
                 if monitor in done:
                     await monitor
+                if cancellation_wait in done:
+                    raise JobCancelled()
                 artifact_id=await execution
                 outcome='succeeded'
         except JobCancelled:
@@ -81,33 +88,46 @@ class Worker:
         except RetryableJobError:
             outcome='retryable'
         except Exception:
-            # No arbitrary exception message crosses the persistence boundary.
             outcome='failed'
         finally:
-            # Do not publish a terminal state while handler cleanup still runs.
-            if monitor is not None:
-                monitor.cancel()
-                with suppress(asyncio.CancelledError,Exception):
-                    await monitor
+            # Keep renewing throughout cleanup, including cancellation of
+            # run_once itself. Do not terminalize active work.
             if execution is not None:
                 if not execution.done():
                     execution.cancel()
                 try:
                     await execution
+                    if outcome=='cancelled':
+                        cancellation_confirmed=True
                 except JobCancelled:
                     cancellation_confirmed=True
                 except (asyncio.CancelledError,Exception):
                     pass
             elif outcome=='cancelled':
-                # The cancellation was observed before any handler was started.
                 cancellation_confirmed=True
-        # Abrupt Worker cancellation propagates through finally without finish;
-        # killed/expired unsafe attempts remain uncertain for explicit recovery.
+            if monitor is not None:
+                if monitor.done():
+                    try:
+                        monitor.result()
+                    except (asyncio.CancelledError,Exception):
+                        # Lost/failed renewal during cleanup cannot certify work.
+                        outcome='lost'
+                else:
+                    monitor.cancel()
+                with suppress(asyncio.CancelledError,Exception):
+                    await monitor
+            if cancellation_wait is not None:
+                cancellation_wait.cancel()
+                with suppress(asyncio.CancelledError,Exception):
+                    await cancellation_wait
+        # Storage outages propagate; deterministic result validation instead
+        # becomes a fenced redacted failure after execution has joined.
         if outcome=='succeeded':
-            await self.store.complete(lease,artifact_id=artifact_id)
+            try:
+                await self.store.complete(lease,artifact_id=artifact_id)
+            except ValueError:
+                await self.store.fail(lease)
         elif outcome!='lost':
-            # A joined SAFE_REPEAT handler is safe to abandon. For unsafe work,
-            # require an explicit handler JobCancelled acknowledgement instead.
             confirmed=cancellation_confirmed or (outcome=='cancelled' and spec is not None
                 and lease.retry_policy==RetryPolicy.SAFE_REPEAT and spec.retry_policy==RetryPolicy.SAFE_REPEAT)
             await self.store.fail(lease,retryable=outcome=='retryable',unsupported=outcome=='unsupported',

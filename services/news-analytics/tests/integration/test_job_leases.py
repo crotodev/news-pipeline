@@ -344,7 +344,7 @@ def test_jobs_migration_physical_contract_and_roundtrip(database):
             command.downgrade(config,'0003c_workspace_versions')
             assert not names & set(inspect(connection).get_table_names())
             command.upgrade(config,'head')
-            assert connection.scalar(text('SELECT version_num FROM alembic_version'))=='0004_jobs_and_reports'
+            assert connection.scalar(text('SELECT version_num FROM alembic_version'))=='0004b_job_attempt_policy'
     finally: engine.dispose()
 
 @pytest.mark.asyncio
@@ -617,3 +617,237 @@ async def test_worker_never_starts_handler_if_claim_expires_before_dispatch(inge
     assert (await store.get(actor,job['id']))['state']=='running'
     replacement=await original('fresh')
     assert replacement.epoch==2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('manual',[False,True])
+@pytest.mark.parametrize('pending_cancel',[False,True])
+async def test_effective_unsafe_attempt_cannot_be_reclassified_by_safe_recovery(ingestion_db,manual,pending_cancel):
+    from app.jobs.worker import Worker
+    from app.jobs.store import JobStore
+    from app.api.problems import Problem
+    factory,_=ingestion_db
+    async def initial_failure(ctx,payload): raise RuntimeError('controlled')
+    store,actor=await setup(factory,handler=initial_failure)
+    job=await enqueue(store,actor)
+    if manual:
+        assert await Worker(store,'first-safe').run_once()
+        await store.retry(actor,job['id'],request_id='manual-before-deploy')
+    started=asyncio.Event()
+    calls=[]
+    async def unsafe(ctx,payload):
+        calls.append(payload.value)
+        started.set()
+        await asyncio.Event().wait()
+    deployed=JobStore(factory,registry(False,unsafe))
+    task=asyncio.create_task(Worker(deployed,'unsafe-deployment').run_once())
+    try:
+        await asyncio.wait_for(started.wait(),2)
+        if pending_cancel: await store.cancel(actor,job['id'],request_id='pending')
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError): await task
+    await expire(factory,job['id'])
+    assert await store.claim('safe-recovery') is None
+    current=await store.get(actor,job['id'])
+    assert current['state']=='interrupted' and current['cancel_requested']==pending_cancel
+    assert calls==[1]
+    with pytest.raises(Problem) as denied:
+        await store.retry(actor,job['id'],request_id='must-acknowledge-effective-policy')
+    assert denied.value.status==409
+    await store.retry(actor,job['id'],request_id='explicit-ack',acknowledge_side_effects=True)
+    assert await Worker(store,'authorized-safe').run_once()
+
+
+@pytest.mark.asyncio
+async def test_cleanup_renews_lease_while_competing_worker_attempts_recovery(ingestion_db):
+    from app.jobs.worker import Worker
+    factory,_=ingestion_db
+    started=asyncio.Event();cleaning=asyncio.Event();release=asyncio.Event()
+    async def effect(ctx,payload):
+        started.set()
+        try: await asyncio.Event().wait()
+        finally:
+            cleaning.set()
+            await release.wait()
+    store,actor=await setup(factory,handler=effect)
+    job=await enqueue(store,actor)
+    task=asyncio.create_task(Worker(store,'long-cleanup',lease_seconds=.6).run_once())
+    try:
+        await asyncio.wait_for(started.wait(),2)
+        await store.cancel(actor,job['id'],request_id='cleanup-cancel')
+        await asyncio.wait_for(cleaning.wait(),2)
+        await asyncio.sleep(1.2)
+        assert await store.claim('competing-recovery') is None
+        current=await store.get(actor,job['id'])
+        assert current['state']=='running' and current['cancel_requested']
+    finally:
+        release.set()
+        await asyncio.wait_for(task,2)
+    assert (await store.get(actor,job['id']))['state']=='cancelled'
+
+
+@pytest.mark.asyncio
+async def test_safe_last_attempt_expiry_with_pending_cancel_is_cancelled(ingestion_db):
+    from app.jobs.store import jobs
+    factory,_=ingestion_db
+    store,actor=await setup(factory)
+    job=await enqueue(store,actor)
+    async with factory() as session,session.begin():
+        await session.execute(update(jobs).where(jobs.c.id==job['id']).values(max_attempts=1))
+    lease=await store.claim('last-safe-attempt')
+    await store.cancel(actor,job['id'],request_id='last-cancel')
+    await expire(factory,lease.id)
+    assert await store.claim('recover-last') is None
+    current=await store.get(actor,job['id'])
+    assert current['state']=='cancelled' and current['attempts']==1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('effective_safe',[True,False])
+@pytest.mark.parametrize('artifact_result',['private-invalid-artifact',42])
+async def test_invalid_artifact_result_is_fenced_redacted_and_never_auto_repeated(ingestion_db,effective_safe,artifact_result):
+    from app.jobs.worker import Worker
+    factory,_=ingestion_db
+    store,actor=await setup(factory)
+    job=await enqueue(store,actor)
+    calls=[]
+    async def effect(ctx,payload):
+        calls.append(payload.value)
+        store.registry=registry(True,effect)
+        return artifact_result
+    store.registry=registry(effective_safe,effect)
+    assert await Worker(store,'invalid-result').run_once()
+    current=await store.get(actor,job['id'])
+    assert current['state']==('failed' if effective_safe else 'interrupted')
+    assert current['error_code']=='handler_failed'
+    assert 'private-invalid-artifact' not in str(current)
+    assert not await Worker(store,'must-not-repeat').run_once()
+    assert calls==[1]
+
+
+@pytest.mark.asyncio
+async def test_attempt_policy_cannot_be_upgraded_after_unsafe_dispatch(ingestion_db):
+    from sqlalchemy import text
+    factory,_=ingestion_db
+    store,actor=await setup(factory)
+    job=await enqueue(store,actor)
+    lease=await store.claim('captured-handler')
+    assert await store.prepare_dispatch(lease,registry(False).require(lease.kind))
+    assert await store.prepare_dispatch(lease,registry(True).require(lease.kind))
+    async with factory() as session:
+        policy=await session.scalar(text('SELECT retry_policy FROM job_attempts WHERE job_id=:id AND attempt=:epoch'),{'id':job['id'],'epoch':lease.epoch})
+    assert policy=='operator_only'
+
+
+@pytest.mark.asyncio
+async def test_unknown_historical_attempt_policy_is_interrupted_and_requires_ack(ingestion_db):
+    from sqlalchemy import text
+    from app.api.problems import Problem
+    factory,_=ingestion_db
+    store,actor=await setup(factory)
+    job=await enqueue(store,actor)
+    lease=await store.claim('legacy-unknown')
+    async with factory() as session,session.begin():
+        await session.execute(text('UPDATE job_attempts SET retry_policy=NULL WHERE job_id=:id'),{'id':job['id']})
+    await expire(factory,lease.id)
+    assert await store.claim('new-safe-worker') is None
+    assert (await store.get(actor,job['id']))['state']=='interrupted'
+    with pytest.raises(Problem) as denied:
+        await store.retry(actor,job['id'],request_id='unknown-history')
+    assert denied.value.status==409
+
+
+def test_attempt_policy_migration_preserves_populated_0004_unknown_history(database):
+    from sqlalchemy import create_engine,inspect,text
+    from alembic import command
+    from alembic.config import Config
+    url,options=database
+    engine=create_engine(url,connect_args=options)
+    try:
+        with engine.begin() as connection:
+            config=Config('alembic.ini');config.attributes['connection']=connection
+            command.downgrade(config,'0004_jobs_and_reports')
+            connection.execute(text("INSERT INTO users(id,subject,email,role) VALUES ('legacy','local:legacy','legacy@example.test','operator')"))
+            connection.execute(text("INSERT INTO jobs(id,owner_id,type,state,spec,payload_hash,idempotency_key,request_id,retry_policy,max_attempts,attempts,lease_epoch,lease_owner,lease_until) VALUES ('legacy-job','legacy','export','running','{}',repeat('a',64),repeat('b',64),'legacy','safe_repeat',2,1,1,'legacy-worker',clock_timestamp()+interval '1 minute')"))
+            connection.execute(text("INSERT INTO job_attempts(job_id,attempt,worker,outcome) VALUES ('legacy-job',1,'legacy-worker','running')"))
+            command.upgrade(config,'head')
+            assert 'retry_policy' in {c['name'] for c in inspect(connection).get_columns('job_attempts')}
+            assert connection.execute(text('SELECT retry_policy,outcome FROM job_attempts')).one()==(None,'running')
+            assert connection.scalar(text('SELECT version_num FROM alembic_version'))=='0004b_job_attempt_policy'
+            command.downgrade(config,'0004_jobs_and_reports')
+            assert 'retry_policy' not in {c['name'] for c in inspect(connection).get_columns('job_attempts')}
+            command.upgrade(config,'head')
+            assert connection.execute(text('SELECT retry_policy,outcome FROM job_attempts')).one()==(None,'running')
+    finally: engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_completion_storage_outage_leaves_durable_unsafe_attempt_for_recovery(ingestion_db):
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+    from app.jobs.worker import Worker
+    factory,_=ingestion_db
+    store,actor=await setup(factory)
+    job=await enqueue(store,actor)
+    calls=[];fail_calls=[]
+    original_fail=store.fail
+    async def fail(*args,**kwargs):
+        fail_calls.append(True)
+        return await original_fail(*args,**kwargs)
+    store.fail=fail
+    async def effect(ctx,payload):
+        calls.append(payload.value)
+        store.registry=registry(True,effect)
+    store.registry=registry(False,effect)
+    async with factory() as session,session.begin():
+        await session.execute(text("CREATE FUNCTION reject_job_completion() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.state='succeeded' THEN RAISE EXCEPTION 'storage unavailable'; END IF; RETURN NEW; END $$"))
+        await session.execute(text('CREATE TRIGGER reject_job_completion BEFORE UPDATE ON jobs FOR EACH ROW EXECUTE FUNCTION reject_job_completion()'))
+    with pytest.raises(DBAPIError):
+        await Worker(store,'storage-outage').run_once()
+    # Observe the immediate outage state separately from later expiry recovery.
+    assert (await store.get(actor,job['id']))['state']=='running'
+    assert calls==[1] and fail_calls==[]
+    async with factory() as session,session.begin():
+        await session.execute(text('DROP TRIGGER reject_job_completion ON jobs'))
+    await expire(factory,job['id'])
+    assert not await Worker(store,'storage-recovered-safe-registry').run_once()
+    assert (await store.get(actor,job['id']))['state']=='interrupted'
+    assert calls==[1]
+
+
+@pytest.mark.asyncio
+async def test_lost_lease_during_unsafe_cleanup_never_certifies_cancellation(ingestion_db):
+    from app.jobs.worker import Worker
+    from app.jobs.store import JobStore
+    factory,_=ingestion_db
+    started=asyncio.Event();cleaning=asyncio.Event();release=asyncio.Event()
+    async def effect(ctx,payload):
+        started.set()
+        try: await asyncio.Event().wait()
+        finally:
+            cleaning.set()
+            await release.wait()
+    store,actor=await setup(factory,safe=False,handler=effect)
+    recovery=JobStore(factory,registry(True))
+    job=await enqueue(store,actor)
+    fail_calls=[]
+    original_fail=store.fail
+    async def fail(*args,**kwargs):
+        fail_calls.append(True)
+        return await original_fail(*args,**kwargs)
+    store.fail=fail
+    task=asyncio.create_task(Worker(store,'cleanup-lease-loss',lease_seconds=.6).run_once())
+    try:
+        await asyncio.wait_for(started.wait(),2)
+        await store.cancel(actor,job['id'],request_id='cancel')
+        await asyncio.wait_for(cleaning.wait(),2)
+        await expire(factory,job['id'])
+        assert await recovery.claim('replacement') is None
+        await asyncio.sleep(.3)  # Let the monitor observe loss while cleanup waits.
+    finally:
+        release.set()
+        await asyncio.wait_for(task,2)
+    current=await store.get(actor,job['id'])
+    assert current['state']=='interrupted' and current['cancel_requested']
+    assert fail_calls==[]
