@@ -167,14 +167,15 @@ async def _versions(session, spec, windows):
             raise Problem(422, 'model_version_limit', 'Selected data exceeds 100 model versions; narrow filters')
     return sorted(versions)
 
-async def query_analytics(session, spec, settings):
+async def query_analytics(session, spec, settings, *, shared_snapshot=False):
     """A fresh dataset session keeps metadata and all periods in one snapshot."""
     now = datetime.now(timezone.utc)
     try:
         windows = spec.windows(now)
     except ValueError:
         raise Problem(422, "query_window", "Invalid analytical time window") from None
-    await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+    if not shared_snapshot:
+        await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
     await session.execute(select(func.set_config("transaction_read_only", "on", True)))
     try:
         async with asyncio.timeout(settings.analytics_timeout_ms / 1000):

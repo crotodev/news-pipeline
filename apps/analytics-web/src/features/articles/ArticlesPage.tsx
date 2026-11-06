@@ -210,6 +210,7 @@ export function ArticlesPage() {
               <ArticleTable
                 key={JSON.stringify(filters) + data.watermark}
                 rows={data.items}
+                exportFilters={filters}
                 sort={filters.sort || "-scraped_at"}
                 onSort={(sort) => update(patchFilters(params, { sort }))}
                 open={open}

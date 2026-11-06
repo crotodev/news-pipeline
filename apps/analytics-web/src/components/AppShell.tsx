@@ -17,6 +17,11 @@ import {
 import { DataState } from "./DataState";
 export const sections = [
   {
+    path: "reports",
+    label: "Reports",
+    description: "Reproducible exports, stored reports, and daily schedules.",
+  },
+  {
     path: "overview",
     label: "Overview",
     description: "A clear view of your pipeline, from ingestion to insight.",

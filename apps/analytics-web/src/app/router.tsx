@@ -11,7 +11,9 @@ import { EventsPage } from "../features/events/EventsPage";
 import { DashboardsPage } from "../features/dashboards/DashboardsPage";
 import { QualityPage } from "../features/quality/QualityPage";
 import { ModelsPage } from "../features/models/ModelsPage";
+import { ReportsPage } from "../features/reports/ReportsPage";
 const operationsPages = {
+  reports: <ReportsPage />,
   models: <ModelsPage />,
   quality: <QualityPage />,
   dashboards: <DashboardsPage />,

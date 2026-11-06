@@ -36,6 +36,13 @@ class Settings(BaseSettings):
     article_timeout_ms: int = Field(default=2000, ge=100, le=60000)
     fulltext_timeout_ms: int = Field(default=1500, ge=100, le=60000)
     export_timeout_ms: int = Field(default=15000, ge=100, le=120000)
+    artifact_root: str | None = None
+    export_pool_size: int = Field(default=2, ge=1, le=4)
+    export_max_rows: int = Field(default=100000, ge=1, le=1000000)
+    export_max_bytes: int = Field(default=16777216, ge=1024, le=268435456)
+    artifact_owner_quota_bytes: int = Field(default=134217728, ge=1024)
+    artifact_total_quota_bytes: int = Field(default=1073741824, ge=1024)
+    export_queue_timeout_seconds: int = Field(default=86400, ge=1, le=604800)
     cursor_ttl_seconds: int = Field(default=900, ge=60, le=3600)
     replay_max: int = Field(default=1000, ge=1, le=1000)
     collector_host: str = "127.0.0.1"

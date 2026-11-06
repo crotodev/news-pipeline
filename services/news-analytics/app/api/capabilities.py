@@ -27,5 +27,7 @@ async def capabilities(request: Request, principal: Principal = Depends(require_
         count_types=["unavailable"],
         provenance="partial",
         watermark_scope="database",
-        unavailable_features=["prometheus", "model_registry", "operational_events", "exports", "oidc_login"],
+        unavailable_features=["prometheus", "model_registry", "operational_events", "oidc_login"] + ([] if settings.artifact_root else ["exports", "reports"]),
+        export_limits={"rows":settings.export_max_rows,"bytes":settings.export_max_bytes,"execution_ms":settings.export_timeout_ms,
+                       "queue_wait_seconds":settings.export_queue_timeout_seconds,"retention_days":settings.retention_artifact_days},
     )

@@ -15,6 +15,7 @@ import {
   type ArticleRow,
 } from "./columns";
 import type { ColumnPreference } from "../workspace/workspaceApi";
+import { ExportDialog } from "../reports/ExportDialog";
 export function ArticleTable({
   rows,
   sort,
@@ -23,8 +24,10 @@ export function ArticleTable({
   timezone,
   preferences,
   onPreferencesChange,
+  exportFilters,
 }: {
   rows: ArticleRow[];
+  exportFilters?: import("../../lib/api").ArticleQuery;
   sort: string;
   onSort: (sort: string) => void;
   open: (row: ArticleRow, element: HTMLElement) => void;
@@ -124,6 +127,14 @@ export function ArticleTable({
           {Object.keys(selection).filter((id) => selection[id]).length} selected
           on this page
         </span>
+        {exportFilters && (
+          <ExportDialog
+            filters={exportFilters}
+            columns={complete.filter((c) => c.visible).map((c) => c.id)}
+            rowIds={Object.keys(selection).filter((id) => selection[id])}
+            sort={sort}
+          />
+        )}
         <span className="toolbar-spacer" />
         <label>
           Density

@@ -1,0 +1,14 @@
+# Isolated authenticated report/export browser gate. No external integrations.
+services:
+  tests:
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      ANALYTICS_TRUSTED_ORIGINS: '["http://127.0.0.1:3000"]'
+      ANALYTICS_LOGIN_RATE_LIMIT: "100"
+      ANALYTICS_ARTIFACT_ROOT: /tmp/task22-artifacts
+    volumes:
+      - ./apps/analytics-web/tests/e2e/serve_api.py:/workspace/services/news-analytics/serve_article_api.py:ro
+      - ./apps/analytics-web/tests/e2e/serve_reports_api.py:/workspace/services/news-analytics/serve_reports_api.py:ro
+    networks: [analytics-test, browser-api]
+networks:
+  browser-api: {}

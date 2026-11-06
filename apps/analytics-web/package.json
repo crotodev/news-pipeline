@@ -12,6 +12,7 @@
     "api:generate": "node scripts/api-types.mjs",
     "api:check": "node scripts/api-types.mjs --check",
     "test:e2e:insights": "playwright test --config playwright.insights.config.ts tests/e2e/cross-filter.spec.ts",
+    "test:e2e:reports": "playwright test --config playwright.reports.config.ts",
     "test:e2e:articles": "playwright test --config playwright.articles.config.ts tests/e2e/articles.spec.ts",
     "test:e2e:operations": "playwright test --config playwright.operations.config.ts tests/e2e/operations.spec.ts"
   },

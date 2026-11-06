@@ -11,6 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from app.config import Settings
 from app.api.jobs import router as jobs_router
 from app.jobs.handlers import HandlerRegistry
+from app.jobs.runtime import registry
+from app.storage.artifacts import ArtifactStorage
+from app.api.exports import router as exports_router
+from app.api.reports import router as reports_router
 from app.api.workspace import router as workspace_router
 from app.api.models import router as models_router
 from app.api.quality import router as quality_router
@@ -33,9 +37,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine = create_engine(settings)
         app.state.engine = engine
         app.state.session_factory = async_sessionmaker(engine, expire_on_commit=False)
+        export_engine = create_engine(settings.model_copy(update={'database_pool_size':settings.export_pool_size,'database_timeout_seconds':settings.export_timeout_ms/1000}))
+        app.state.export_factory = async_sessionmaker(export_engine,expire_on_commit=False)
+        app.state.artifact_storage = ArtifactStorage(settings,app.state.session_factory)
+        app.state.job_registry = registry(settings,app.state.session_factory,app.state.export_factory,app.state.artifact_storage)
         try:
             yield
         finally:
+            await export_engine.dispose()
             await engine.dispose()
             app.state.engine = None
             app.state.session_factory = None
@@ -46,6 +55,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.login_limiter = LoginLimiter(settings.login_rate_limit, settings.login_rate_window_seconds,
                                           settings.login_rate_max_keys)
     install_problems(app)
+    app.include_router(exports_router)
+    app.include_router(reports_router)
     app.include_router(jobs_router)
     app.include_router(workspace_router)
     app.include_router(models_router)

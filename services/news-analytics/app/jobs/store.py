@@ -90,7 +90,8 @@ class JobStore:
         return row
 
     async def enqueue(self, actor: Principal, kind: JobKind, payload: dict, *,
-                      idempotency_key: str, request_id: str):
+                      idempotency_key: str, request_id: str, session=None,
+                      schedule_id: str | None=None, scheduled_for=None):
         spec = self.registry.require(kind)
         validated = spec.validate(payload).model_dump(mode='json')
         try:
@@ -101,12 +102,13 @@ class JobStore:
             raise Problem(422, 'job_specification', 'Invalid bounded job specification')
         payload_hash = hashlib.sha256(canonical.encode()).hexdigest()
         key_hash = hashlib.sha256(idempotency_key.encode()).hexdigest()
-        async with self.factory() as session, session.begin():
+        async def persist(session):
             await self._actor(session, actor, permission(kind))
             row = (await session.execute(insert(jobs).values(id=uuid4().hex,owner_id=actor.id,
                 kind=kind.value,state='queued',payload=validated,payload_hash=payload_hash,
                 idempotency_hash=key_hash,request_id=request_id,retry_policy=spec.retry_policy.value,
                 max_attempts=spec.max_attempts,attempts=0,epoch=0,cancel_requested=False,
+                schedule_id=schedule_id,scheduled_for=scheduled_for,
                 created_at=func.clock_timestamp(),updated_at=func.clock_timestamp())
                 .on_conflict_do_nothing(constraint='uq_job_idempotency').returning(*JOB_FIELDS))).mappings().one_or_none()
             if row is None:
@@ -117,6 +119,11 @@ class JobStore:
             else:
                 await record_job_audit(session,row=row,action='enqueue',actor_id=actor.id,request_id=request_id)
             return public(row)
+
+        if session is not None:
+            return await persist(session)
+        async with self.factory() as owned_session, owned_session.begin():
+            return await persist(owned_session)
 
     async def get(self, actor: Principal, id: str):
         async with self.factory() as session, session.begin():

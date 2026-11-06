@@ -1,0 +1,71 @@
+.reports-page {
+  max-width: 1400px;
+  margin: auto;
+}
+.report-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 24px;
+  margin: 32px 0;
+}
+.report-form,
+.report-widget,
+.report-snapshot {
+  border: 1px solid var(--line);
+  padding: 24px;
+  background: var(--paper);
+}
+.report-form label,
+.report-dialog label {
+  display: flex;
+  gap: 8px;
+  flex-direction: column;
+  margin: 14px 0;
+}
+.report-form input,
+.report-form select,
+.report-dialog select {
+  width: 100%;
+  padding: 10px;
+}
+.report-list {
+  list-style: none;
+  padding: 0;
+}
+.report-list li {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+.report-list li span {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.report-dialog {
+  max-width: 590px;
+  width: calc(100% - 32px);
+  border: 1px solid var(--line);
+  padding: 28px;
+  background: var(--paper);
+  color: var(--ink);
+  max-height: 90vh;
+  overflow: auto;
+}
+.report-dialog::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+.report-dialog button {
+  margin: 8px 12px 8px 0;
+}
+.report-snapshot {
+  margin-top: 32px;
+}
+.report-snapshot p {
+  overflow-wrap: anywhere;
+}
+.report-widget {
+  margin-top: 24px;
+}
