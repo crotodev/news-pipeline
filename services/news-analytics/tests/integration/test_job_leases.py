@@ -391,3 +391,229 @@ async def test_audit_failure_rolls_back_enqueue_and_handler_error_is_redacted(in
         assert 'private-body-secret' not in str(events)
         assert 'payload' not in str(events)
         assert 'private-body-secret' not in str(await store.get(actor,job['id']))
+
+@pytest.mark.asyncio
+async def test_heartbeat_waiting_unchanged_lock_cannot_resurrect_expired_lease(ingestion_db):
+    from sqlalchemy import text
+    from app.jobs.store import jobs
+    factory,_=ingestion_db
+    store,actor=await setup(factory)
+    job=await enqueue(store,actor)
+    lease=await store.claim('locked-heartbeat',lease_seconds=.4)
+    async with factory() as locked,locked.begin():
+        await locked.execute(select(jobs).where(jobs.c.id==job['id']).with_for_update())
+        renewing=asyncio.create_task(store.heartbeat(lease,lease_seconds=5))
+        async with factory() as observer:
+            for _ in range(100):
+                blocked=await observer.scalar(text("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND pid<>pg_backend_pid()"))
+                if blocked: break
+                await asyncio.sleep(.01)
+            assert blocked,'heartbeat never reached the held row lock'
+        await asyncio.sleep(.5)
+    assert await asyncio.wait_for(renewing,2) is None
+    replacement=await store.claim('after-expiry')
+    assert replacement and replacement.epoch==lease.epoch+1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('change_at',['before_claim','after_claim'])
+async def test_policy_downgrade_cannot_dispatch_automatic_repeat(ingestion_db,change_at):
+    from app.jobs.worker import Worker
+    from app.jobs.handlers import RetryableJobError
+    from app.jobs.store import JobStore
+    factory,_=ingestion_db
+    async def transient(ctx,payload): raise RetryableJobError()
+    store,actor=await setup(factory,handler=transient)
+    job=await enqueue(store,actor)
+    assert await Worker(store,'original').run_once()
+    calls=[]
+    async def unsafe(ctx,payload): calls.append(payload.value)
+    if change_at=='before_claim':
+        replacement=JobStore(factory,registry(False,unsafe))
+    else:
+        replacement=JobStore(factory,registry(True,transient))
+        original_claim=replacement.claim
+        async def change_after_claim(*args,**kwargs):
+            lease=await original_claim(*args,**kwargs)
+            replacement.registry=registry(False,unsafe)
+            return lease
+        replacement.claim=change_after_claim
+    await Worker(replacement,'replacement').run_once()
+    assert calls==[]
+    assert (await store.get(actor,job['id']))['state']=='interrupted'
+    await replacement.retry(actor,job['id'],request_id='operator-ack',acknowledge_side_effects=True)
+    assert await Worker(replacement,'authorized').run_once()
+    assert calls==[1]
+    assert (await store.get(actor,job['id']))['state']=='succeeded'
+
+
+@pytest.mark.asyncio
+async def test_live_cancellation_is_not_terminal_until_handler_cleanup_finishes(ingestion_db):
+    from app.jobs.worker import Worker
+    factory,_=ingestion_db
+    started=asyncio.Event();cleaning=asyncio.Event();release=asyncio.Event()
+    async def effect(ctx,payload):
+        started.set()
+        try: await asyncio.Event().wait()
+        finally:
+            cleaning.set()
+            await release.wait()
+    store,actor=await setup(factory,handler=effect)
+    job=await enqueue(store,actor)
+    task=asyncio.create_task(Worker(store,'cleanup-order',lease_seconds=2).run_once())
+    try:
+        await asyncio.wait_for(started.wait(),2)
+        await store.cancel(actor,job['id'],request_id='cancel')
+        await asyncio.wait_for(cleaning.wait(),2)
+        current=await store.get(actor,job['id'])
+        assert current['state']=='running' and current['cancel_requested']
+    finally:
+        release.set()
+        await asyncio.wait_for(task,2)
+    assert (await store.get(actor,job['id']))['state']=='cancelled'
+
+
+@pytest.mark.asyncio
+async def test_unsafe_forced_stop_retains_uncertainty_until_operator_retry(ingestion_db):
+    from app.jobs.worker import Worker
+    factory,_=ingestion_db
+    started=asyncio.Event()
+    async def effect(ctx,payload):
+        started.set()
+        await asyncio.Event().wait()
+    store,actor=await setup(factory,safe=False,handler=effect)
+    job=await enqueue(store,actor)
+    task=asyncio.create_task(Worker(store,'unsafe-stop',lease_seconds=.6).run_once())
+    await asyncio.wait_for(started.wait(),2)
+    await store.cancel(actor,job['id'],request_id='cancel')
+    await asyncio.wait_for(task,2)
+    current=await store.get(actor,job['id'])
+    assert current['state']=='interrupted' and current['cancel_requested']
+
+
+@pytest.mark.asyncio
+async def test_persisted_datetime_uuid_worker_and_manual_retry_roundtrip(ingestion_db):
+    from datetime import datetime,timezone
+    from uuid import UUID
+    from pydantic import BaseModel,ConfigDict
+    from app.jobs.handlers import HandlerRegistry,HandlerSpec,JobKind,RetryPolicy
+    from app.jobs.worker import Worker
+    from app.api.problems import Problem
+    factory,_=ingestion_db
+    store,actor=await setup(factory)
+    class Payload(BaseModel):
+        model_config=ConfigDict(extra='forbid')
+        at: datetime
+        identity: UUID
+        count: int
+    seen=[]
+    async def effect(ctx,payload):
+        seen.append(payload)
+        if len(seen)==1: raise RuntimeError('controlled retry')
+    store.registry=HandlerRegistry([HandlerSpec(JobKind.EXPORT,Payload,effect,RetryPolicy.SAFE_REPEAT)])
+    payload={'at':datetime(2026,1,1,tzinfo=timezone.utc),'identity':UUID(int=1),'count':2}
+    job=await store.enqueue(actor,JobKind.EXPORT,payload,idempotency_key='typed',request_id='typed')
+    assert await Worker(store,'typed-first').run_once()
+    assert len(seen)==1
+    assert (await store.get(actor,job['id']))['state']=='failed'
+    await store.retry(actor,job['id'],request_id='retry')
+    assert await Worker(store,'typed-retry').run_once()
+    assert len(seen)==2 and all(p.at==payload['at'] and p.identity==payload['identity'] for p in seen)
+    assert (await store.get(actor,job['id']))['state']=='succeeded'
+    with pytest.raises(Problem) as scalar:
+        await store.enqueue(actor,JobKind.EXPORT,{**payload,'count':'2'},idempotency_key='bad-number',request_id='bad')
+    assert scalar.value.status==422
+
+@pytest.mark.asyncio
+async def test_unsafe_kill_after_cancel_before_observation_remains_interrupted(ingestion_db):
+    import sys
+    from sqlalchemy import text
+    from app.api.problems import Problem
+    from app.jobs.store import job_attempts
+    factory,engine=ingestion_db
+    store,actor=await setup(factory,safe=False)
+    job=await enqueue(store,actor)
+    async with engine.connect() as connection:
+        schema=await connection.scalar(text('SELECT current_schema()'))
+    script=r'''
+import asyncio,sys,time
+from sqlalchemy.ext.asyncio import create_async_engine,async_sessionmaker
+from app.jobs.worker import Worker
+from app.jobs.store import JobStore
+from test_job_leases import registry
+async def main():
+    engine=create_async_engine(sys.argv[1],connect_args={'options':'-c search_path='+sys.argv[2]})
+    async def unobserved(ctx,payload):
+        print('UNSAFE_STARTED',flush=True)
+        time.sleep(60)  # Local blocking stand-in: monitor cannot observe cancellation.
+    store=JobStore(async_sessionmaker(engine,expire_on_commit=False),registry(False,unobserved))
+    await Worker(store,'unobserved-kill',lease_seconds=.6).run_once()
+asyncio.run(main())
+'''
+    process=await asyncio.create_subprocess_exec(sys.executable,'-c',script,
+        engine.url.render_as_string(hide_password=False),schema,
+        stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE,
+        env={**os.environ,'PYTHONPATH':'tests/integration:.'})
+    try:
+        line=await asyncio.wait_for(process.stdout.readline(),5)
+        assert line==b'UNSAFE_STARTED\n'
+        pending=await store.cancel(actor,job['id'],request_id='kill-cancel')
+        assert pending['state']=='running' and pending['cancel_requested']
+    finally:
+        if process.returncode is None: process.kill()
+        await asyncio.wait_for(process.wait(),5)
+    await asyncio.sleep(.7)
+    assert await store.claim('uncertain-recovery') is None
+    result=await store.get(actor,job['id'])
+    assert result['state']=='interrupted' and result['cancel_requested']
+    async with factory() as session:
+        outcome=await session.scalar(select(job_attempts.c.outcome).where(job_attempts.c.job_id==job['id']))
+        assert outcome=='interrupted'
+    with pytest.raises(Problem) as denied:
+        await store.retry(actor,job['id'],request_id='retry')
+    assert denied.value.status==409
+    await store.retry(actor,job['id'],request_id='ack',acknowledge_side_effects=True)
+    replacement=await store.claim('explicit-recovery')
+    assert replacement.epoch==2
+
+
+@pytest.mark.asyncio
+async def test_unsafe_handler_can_acknowledge_cooperative_stop(ingestion_db):
+    from app.jobs.worker import Worker,JobCancelled
+    factory,_=ingestion_db
+    started=asyncio.Event();stopped=asyncio.Event()
+    async def effect(ctx,payload):
+        started.set()
+        try: await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            stopped.set()  # Stands for completed local cleanup/confirmed cessation.
+            raise JobCancelled()
+    store,actor=await setup(factory,safe=False,handler=effect)
+    job=await enqueue(store,actor)
+    task=asyncio.create_task(Worker(store,'acknowledged',lease_seconds=.6).run_once())
+    await asyncio.wait_for(started.wait(),2)
+    await store.cancel(actor,job['id'],request_id='cancel')
+    await asyncio.wait_for(task,2)
+    assert stopped.is_set()
+    assert (await store.get(actor,job['id']))['state']=='cancelled'
+
+
+@pytest.mark.asyncio
+async def test_worker_never_starts_handler_if_claim_expires_before_dispatch(ingestion_db):
+    from app.jobs.worker import Worker
+    factory,_=ingestion_db
+    calls=[]
+    async def effect(ctx,payload): calls.append(payload.value)
+    store,actor=await setup(factory,handler=effect)
+    job=await enqueue(store,actor)
+    original=store.claim
+    async def expired_claim(*args,**kwargs):
+        lease=await original(*args,**kwargs)
+        if lease: await expire(factory,lease.id)
+        return lease
+    store.claim=expired_claim
+    assert await Worker(store,'expired-before-dispatch').run_once()
+    assert calls==[]
+    assert (await store.get(actor,job['id']))['state']=='running'
+    replacement=await original('fresh')
+    assert replacement.epoch==2

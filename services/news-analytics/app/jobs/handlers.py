@@ -5,6 +5,7 @@ lost lease. A timeout alone never establishes that promise. Handlers must use
 context.checkpoint() before effects and fence their own writes with context.lease;
 a lease cannot retract an external effect already issued by a stale process.
 """
+import json
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Awaitable, Callable, Generic, TypeVar, TYPE_CHECKING
@@ -58,6 +59,15 @@ class HandlerSpec(Generic[P]):
             return self.payload_model.model_validate(payload, strict=True)
         except ValidationError:
             raise Problem(422, 'job_payload', 'Invalid job specification') from None
+
+
+    def validate_wire(self, payload: dict) -> P:
+        """Strict JSON semantics accept encoded datetime/UUID, never numeric text."""
+        try:
+            wire = json.dumps(payload, allow_nan=False, separators=(',', ':'))
+            return self.payload_model.model_validate_json(wire, strict=True)
+        except (ValidationError, ValueError, TypeError):
+            raise Problem(422, 'job_payload', 'Invalid persisted job specification') from None
 
 
 class HandlerRegistry:

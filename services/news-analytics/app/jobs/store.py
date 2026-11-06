@@ -141,7 +141,7 @@ class JobStore:
             row = await self._owned(session,actor,id)
             await self._actor(session,actor,'operate')
             spec = self.registry.require(JobKind(row['kind']))
-            spec.validate(row['payload'])
+            spec.validate_wire(row['payload'])
             if row['state'] not in ('failed','interrupted'):
                 raise Problem(409,'job_retry_state','Only failed or interrupted jobs can be retried')
             if (row['retry_policy'] != RetryPolicy.SAFE_REPEAT or spec.retry_policy != RetryPolicy.SAFE_REPEAT) and not acknowledge_side_effects:
@@ -165,7 +165,9 @@ class JobStore:
                     safe = safe and self.registry.require(JobKind(old['kind'])).retry_policy==RetryPolicy.SAFE_REPEAT
                 except Problem:
                     safe = False
-                state = 'cancelled' if old['cancel_requested'] else 'queued' if safe else 'interrupted'
+                # Pending intent alone cannot certify that unsafe remote effects
+                # stopped when their process disappeared. Keep intent for operators.
+                state = ('cancelled' if safe else 'interrupted') if old['cancel_requested'] else 'queued' if safe else 'interrupted'
                 recovered = (await session.execute(update(jobs).where(jobs.c.id==old['id'],
                     jobs.c.lease_owner==old['lease_owner'],jobs.c.epoch==old['epoch'],
                     jobs.c.lease_expires_at<=func.clock_timestamp()).values(state=state,
@@ -173,11 +175,14 @@ class JobStore:
                     updated_at=func.clock_timestamp()).returning(*JOB_FIELDS))).mappings().one()
                 await session.execute(update(job_attempts).where(job_attempts.c.job_id==old['id'],
                     job_attempts.c.attempt==old['epoch'],job_attempts.c.outcome=='running').values(
-                    outcome='cancelled' if old['cancel_requested'] else 'interrupted',finished_at=func.clock_timestamp()))
+                    outcome='cancelled' if state=='cancelled' else 'interrupted',finished_at=func.clock_timestamp()))
                 await record_job_audit(session,row=recovered,action='recover',request_id=old['request_id'],reason='lease_expired')
             row = (await session.execute(select(*JOB_FIELDS).where(jobs.c.state=='queued',jobs.c.cancel_requested.is_(False))
                 .order_by(jobs.c.created_at,jobs.c.id).limit(1).with_for_update(skip_locked=True))).mappings().one_or_none()
             if row is None:
+                return None
+            if row['attempts'] > 0 and not self._repeat_allowed(row):
+                await self._interrupt(session,row,'retry_policy_changed')
                 return None
             row = (await session.execute(update(jobs).where(jobs.c.id==row['id']).values(state='running',
                 epoch=jobs.c.epoch+1,attempts=jobs.c.attempts+1,lease_owner=owner,
@@ -188,6 +193,44 @@ class JobStore:
             await record_job_audit(session,row=row,action='claim',request_id=row['request_id'])
             return Lease(row['id'],owner,row['epoch'],JobKind(row['kind']),row['payload'],RetryPolicy(row['retry_policy']))
 
+    def _repeat_allowed(self, row, spec=None):
+        try:
+            actual = spec or self.registry.require(JobKind(row['kind']))
+        except Problem:
+            return False
+        return row['retry_policy']==RetryPolicy.SAFE_REPEAT and actual.retry_policy==RetryPolicy.SAFE_REPEAT
+
+    async def _interrupt(self, session, row, code):
+        updated = (await session.execute(update(jobs).where(jobs.c.id==row['id'],
+            jobs.c.epoch==row['epoch'],jobs.c.lease_owner==row['lease_owner']).values(
+                state='interrupted',lease_owner=None,lease_expires_at=None,error_code=code,
+                updated_at=func.clock_timestamp()).returning(*JOB_FIELDS))).mappings().one()
+        if row['state']=='running':
+            await session.execute(update(job_attempts).where(job_attempts.c.job_id==row['id'],
+                job_attempts.c.attempt==row['epoch'],job_attempts.c.outcome=='running').values(
+                    outcome='interrupted',finished_at=func.clock_timestamp()))
+        await record_job_audit(session,row=updated,action='finish',request_id=row['request_id'],reason=code)
+
+    async def prepare_dispatch(self, lease: Lease, spec) -> bool:
+        """Recheck the actual captured worker handler, not a claim-time registry.
+
+        attempts=1 denotes a first or explicitly authorized manual attempt;
+        attempts>1 denotes automatic repetition. Only retry() resets the counter.
+        """
+        async with self.factory() as session, session.begin():
+            row = (await session.execute(select(*JOB_FIELDS).where(*fence(lease))
+                .with_for_update())).mappings().one_or_none()
+            if row is None:
+                return False
+            # The lock may have waited; re-evaluate expiry in a new statement.
+            valid = await session.scalar(select(jobs.c.id).where(*fence(lease)))
+            if valid is None:
+                return False
+            if row['attempts'] > 1 and not self._repeat_allowed(row,spec):
+                await self._interrupt(session,row,'retry_policy_changed')
+                return False
+            return True
+
     @staticmethod
     def _validate_lease(owner,seconds):
         if not isinstance(owner,str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}',owner) or not .1 <= seconds <= 300:
@@ -196,6 +239,9 @@ class JobStore:
     async def heartbeat(self, lease: Lease, *, lease_seconds: float=30) -> bool | None:
         self._validate_lease(lease.owner,lease_seconds)
         async with self.factory() as session, session.begin():
+            # A single UPDATE can evaluate clock_timestamp before blocking on an
+            # unchanged reader lock. Acquire the lock before the fresh-time write.
+            await session.execute(select(jobs.c.id).where(jobs.c.id==lease.id).with_for_update())
             row = (await session.execute(update(jobs).where(*fence(lease)).values(
                 lease_expires_at=func.clock_timestamp()+timedelta(seconds=lease_seconds),
                 updated_at=func.clock_timestamp()).returning(jobs.c.cancel_requested))).one_or_none()
@@ -207,10 +253,10 @@ class JobStore:
             raise ValueError('Artifact identity required')
         return await self._finish(lease,'succeeded',artifact_id=artifact_id)
 
-    async def fail(self, lease: Lease, *, retryable: bool=False, unsupported: bool=False) -> bool:
-        return await self._finish(lease,'failed',retryable=retryable,unsupported=unsupported)
+    async def fail(self, lease: Lease, *, retryable: bool=False, unsupported: bool=False, cancellation_confirmed: bool=False) -> bool:
+        return await self._finish(lease,'failed',retryable=retryable,unsupported=unsupported,cancellation_confirmed=cancellation_confirmed)
 
-    async def _finish(self, lease, outcome, *, artifact_id=None,retryable=False,unsupported=False):
+    async def _finish(self, lease, outcome, *, artifact_id=None,retryable=False,unsupported=False,cancellation_confirmed=False):
         async with self.factory() as session, session.begin():
             row = (await session.execute(select(*JOB_FIELDS).where(*fence(lease)).with_for_update())).mappings().one_or_none()
             if row is None:
@@ -221,7 +267,7 @@ class JobStore:
             except Problem:
                 safe = False
             if row['cancel_requested']:
-                state='cancelled'
+                state='cancelled' if outcome=='succeeded' or cancellation_confirmed else 'interrupted'
             elif outcome=='succeeded':
                 state='succeeded'
             elif unsupported:
