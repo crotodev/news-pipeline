@@ -9,6 +9,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.config import Settings
+from app.api.jobs import router as jobs_router
+from app.jobs.handlers import HandlerRegistry
 from app.api.workspace import router as workspace_router
 from app.api.models import router as models_router
 from app.api.quality import router as quality_router
@@ -40,9 +42,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="News Analytics", lifespan=lifespan)
     app.state.settings = settings
+    app.state.job_registry = HandlerRegistry()
     app.state.login_limiter = LoginLimiter(settings.login_rate_limit, settings.login_rate_window_seconds,
                                           settings.login_rate_max_keys)
     install_problems(app)
+    app.include_router(jobs_router)
     app.include_router(workspace_router)
     app.include_router(models_router)
     app.include_router(quality_router)
