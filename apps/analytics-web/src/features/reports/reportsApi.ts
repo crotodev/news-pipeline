@@ -14,27 +14,22 @@ export type Report = {
   dashboard_revision_id: string | null;
   version: number;
 };
-export type Schedule = {
-  id: string;
-  report_id: string;
-  timezone: string;
-  schedule: { hour: number; minute: number };
-  next_run_at: string;
-  paused: boolean;
-};
-export type Snapshot = components["schemas"]["ReportSnapshot"];
+type Schemas = components["schemas"];
+export type Snapshot = Schemas["ReportSnapshot"];
+
 export function reportApi(api: ApiClient) {
+  function page<T>(path: string, cursor: string | null, signal?: AbortSignal) {
+    const search = cursor ? "?" + new URLSearchParams({ cursor }) : "";
+    return api.request<T>(path + search, { signal });
+  }
+
   return {
-    list: (signal?: AbortSignal) =>
-      api.request<{ items: Report[]; jobs: Job[]; has_more: boolean }>(
-        "/reports",
-        { signal },
-      ),
-    schedules: (signal?: AbortSignal) =>
-      api.request<{ items: Schedule[]; policy: string; has_more: boolean }>(
-        "/schedules",
-        { signal },
-      ),
+    list: (cursor: string | null, signal?: AbortSignal) =>
+      page<Schemas["ReportList"]>("/reports", cursor, signal),
+    jobs: (cursor: string | null, signal?: AbortSignal) =>
+      page<Schemas["ReportJobsList"]>("/reports/jobs", cursor, signal),
+    schedules: (cursor: string | null, signal?: AbortSignal) =>
+      page<Schemas["ScheduleList"]>("/schedules", cursor, signal),
     snapshot: (id: string, signal?: AbortSignal) =>
       api.request<{ item: Snapshot }>(
         "/reports/snapshots/" + encodeURIComponent(id),

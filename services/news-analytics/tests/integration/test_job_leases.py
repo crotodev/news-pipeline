@@ -344,7 +344,8 @@ def test_jobs_migration_physical_contract_and_roundtrip(database):
             command.downgrade(config,'0003c_workspace_versions')
             assert not names & set(inspect(connection).get_table_names())
             command.upgrade(config,'head')
-            assert connection.scalar(text('SELECT version_num FROM alembic_version'))=='0004b_job_attempt_policy'
+            assert connection.scalar(text('SELECT version_num FROM alembic_version'))=='0004c_schedule_error'
+            assert 'error_code' in {c['name'] for c in inspect(connection).get_columns('schedules')}
     finally: engine.dispose()
 
 @pytest.mark.asyncio
@@ -771,13 +772,13 @@ def test_attempt_policy_migration_preserves_populated_0004_unknown_history(datab
             connection.execute(text("INSERT INTO users(id,subject,email,role) VALUES ('legacy','local:legacy','legacy@example.test','operator')"))
             connection.execute(text("INSERT INTO jobs(id,owner_id,type,state,spec,payload_hash,idempotency_key,request_id,retry_policy,max_attempts,attempts,lease_epoch,lease_owner,lease_until) VALUES ('legacy-job','legacy','export','running','{}',repeat('a',64),repeat('b',64),'legacy','safe_repeat',2,1,1,'legacy-worker',clock_timestamp()+interval '1 minute')"))
             connection.execute(text("INSERT INTO job_attempts(job_id,attempt,worker,outcome) VALUES ('legacy-job',1,'legacy-worker','running')"))
-            command.upgrade(config,'head')
+            command.upgrade(config,'0004b_job_attempt_policy')
             assert 'retry_policy' in {c['name'] for c in inspect(connection).get_columns('job_attempts')}
             assert connection.execute(text('SELECT retry_policy,outcome FROM job_attempts')).one()==(None,'running')
             assert connection.scalar(text('SELECT version_num FROM alembic_version'))=='0004b_job_attempt_policy'
             command.downgrade(config,'0004_jobs_and_reports')
             assert 'retry_policy' not in {c['name'] for c in inspect(connection).get_columns('job_attempts')}
-            command.upgrade(config,'head')
+            command.upgrade(config,'0004b_job_attempt_policy')
             assert connection.execute(text('SELECT retry_policy,outcome FROM job_attempts')).one()==(None,'running')
     finally: engine.dispose()
 

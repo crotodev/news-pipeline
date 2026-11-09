@@ -35,6 +35,18 @@ class RetryableJobError(Exception):
     """An explicit transient failure; its message is never persisted or audited."""
 
 
+def canonical_job_payload(payload: BaseModel) -> tuple[dict, bytes]:
+    validated = payload.model_dump(mode='json')
+    try:
+        wire = json.dumps(validated, sort_keys=True, separators=(',', ':'),
+                          ensure_ascii=False, allow_nan=False).encode()
+    except (ValueError, TypeError):
+        raise Problem(422, 'job_payload', 'Invalid finite job specification') from None
+    if len(wire) > 65536:
+        raise Problem(422, 'job_specification', 'Invalid bounded job specification')
+    return validated, wire
+
+
 P = TypeVar('P', bound=BaseModel)
 
 

@@ -38,6 +38,14 @@ def test_empty_database_upgrade_indexes_constraints_and_populated_upgrade():
                     "ix_result_category_time", "ix_result_sentiment_time", "ix_result_input"} <= indexes
             connection.execute(text("INSERT INTO article_revisions(id,url_hash,fingerprint,title,text,url,source,origin,provenance) VALUES ('r','url-hash','body-hash','Fixture','Preserved Unicode café','https://example.test','example.test','raw','{}')"))
             connection.execute(text("INSERT INTO import_manifests(id,path_id,file_hash,row_cursor,status,coverage) VALUES ('fixture','path','hash',7,'pending','{}')"))
+            command.downgrade(config, "0004b_job_attempt_policy")
+            connection.execute(text("INSERT INTO users(id,subject,email,role) VALUES ('legacy','local:legacy','legacy@example.test','analyst')"))
+            connection.execute(text("INSERT INTO report_definitions(id,owner_id,title) VALUES ('report','legacy','Legacy report')"))
+            connection.execute(text("""
+                INSERT INTO schedules(id,owner_id,report_id,job_type,timezone,paused,next_run_at)
+                VALUES ('schedule','legacy','report','report','UTC',false,'2026-11-01T09:00:00Z')
+            """))
+
         # Re-enter migration runner against an existing fixture database. No startup DDL.
         with engine.begin() as connection:
             config.attributes["connection"] = connection
@@ -51,7 +59,12 @@ def test_empty_database_upgrade_indexes_constraints_and_populated_upgrade():
                 with connection.begin_nested():
                     connection.execute(text("INSERT INTO consumer_coverage(group_name,cluster_generation,topic,partition,initial_earliest,initial_highwater,next_offset,complete_through,gaps,status) VALUES ('g','c','t',0,5,20,8,8,'[]','gapped')"))
             assert connection.scalar(text("SELECT row_cursor FROM import_manifests WHERE id='fixture'")) == 7
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0004b_job_attempt_policy"
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0004c_schedule_error"
+            row = connection.execute(text("SELECT paused, error_code FROM schedules WHERE id='schedule'")).one()
+            assert row == (False, None)
+            with pytest.raises(IntegrityError):
+                with connection.begin_nested():
+                    connection.execute(text("UPDATE schedules SET error_code='report_query' WHERE id='schedule'"))
             checks = inspect(connection).get_check_constraints("inference_results")
             assert {"ck_result_sentiment_score", "ck_result_category_score"} <= {c["name"] for c in checks}
             command.downgrade(config, "base")

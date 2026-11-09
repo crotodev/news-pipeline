@@ -69,3 +69,15 @@
 .report-widget {
   margin-top: 24px;
 }
+
+.report-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+.report-pagination p {
+  flex-basis: 100%;
+  margin: 0;
+}

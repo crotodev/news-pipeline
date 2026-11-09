@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 from app.schemas.queries import ArticleFilters, DatasetEnvelope, DatasetCoverage
 Metric = Literal['count', 'error_proportion', 'sentiment_proportion', 'category_proportion', 'field_completeness', 'latency_distribution', 'confidence_histogram', 'lexical_terms']
 Dimension = Literal['none', 'source', 'category', 'sentiment', 'time']
@@ -45,7 +45,7 @@ class AnalyticsQuery(BaseModel):
         return value
 
     @model_validator(mode='after')
-    def compatible(self):
+    def compatible(self, info: ValidationInfo):
         if self.field is not None and self.metric not in {'field_completeness', 'confidence_histogram'}:
             raise ValueError('This metric does not accept a field')
         if self.label is not None and self.metric not in {'sentiment_proportion', 'category_proportion'}:
@@ -66,7 +66,8 @@ class AnalyticsQuery(BaseModel):
         needed = 2 if self.metric == 'confidence_histogram' else int(self.dimension in {'source', 'category', 'sentiment'})
         if len(self.filters.cohort) + needed > 8:
             raise ValueError('No cohort capacity for exact drilldown')
-        self.windows(datetime.now(timezone.utc))
+        as_of = (info.context or {}).get('analytics_as_of')
+        self.windows(as_of if as_of is not None else datetime.now(timezone.utc))
         return self
 
     def windows(self, now):

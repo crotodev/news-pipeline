@@ -10,7 +10,20 @@ import { MetricCard } from "../../components/charts/MetricCard";
 import { workspaceApi } from "../workspace/workspaceApi";
 import { reportApi } from "./reportsApi";
 import { ReportScheduleForm } from "./ReportScheduleForm";
+import { ReportPagination, useReportPage } from "./ReportPagination";
 import "./reports.css";
+
+const scheduleErrors: Record<string, string> = {
+  permission_denied: "The owner no longer has permission to run reports.",
+  job_idempotency_conflict:
+    "The pending occurrence conflicts with an existing job.",
+  job_payload: "The report specification is invalid.",
+  job_specification: "The report exceeds the allowed job size.",
+  report_query: "The report query is invalid for the scheduled time.",
+  schedule_specification: "The stored daily schedule is invalid.",
+  job_unsupported: "The report job handler is unavailable.",
+};
+
 export function ReportsPage() {
   const { api, identity } = useSession(),
     client = reportApi(api),
@@ -20,22 +33,17 @@ export function ReportsPage() {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [selected, setSelected] = useState<string | null>(null);
-  const reports = useQuery({
-    queryKey: ["reports"],
-    queryFn: ({ signal }) => client.list(signal),
-    refetchInterval: (q) =>
-      q.state.data?.jobs.some((j) => ["queued", "running"].includes(j.state))
-        ? 1000
-        : false,
-  });
-  const schedules = useQuery({
-    queryKey: ["report-schedules"],
-    queryFn: ({ signal }) => client.schedules(signal),
-  });
-  const dashboards = useQuery({
-    queryKey: ["report-dashboards"],
-    queryFn: ({ signal }) => workspaceApi(api).dashboards(null, signal),
-  });
+  const reports = useReportPage("reports", client.list);
+  const jobs = useReportPage("report-jobs", client.jobs, (data) =>
+    data?.items.some((job) => ["queued", "running"].includes(job.state))
+      ? 1000
+      : false,
+  );
+  const schedules = useReportPage("report-schedules", client.schedules);
+  const dashboards = useReportPage(
+    "report-dashboards",
+    workspaceApi(api).dashboards,
+  );
   const snapshot = useQuery({
     queryKey: ["report-snapshot", selected],
     enabled: !!selected,
@@ -48,13 +56,15 @@ export function ReportsPage() {
     },
     [navigate],
   );
-  async function action(work: () => Promise<unknown>) {
+  async function action(
+    work: () => Promise<unknown>,
+    refresh: () => Promise<unknown>,
+  ) {
     setError("");
     setBusy(true);
     try {
       await work();
-      await reports.refetch();
-      await schedules.refetch();
+      await refresh();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -78,19 +88,8 @@ export function ReportsPage() {
         sample counts, and coverage. Published dashboard revisions are pinned.
         Download availability follows artifact retention.
       </p>
-      {(reports.isError || schedules.isError || error) && (
-        <div role="alert">
-          {error || reports.error?.message || schedules.error?.message}
-          <button
-            onClick={() => {
-              void reports.refetch();
-              void schedules.refetch();
-            }}
-          >
-            Retry reports
-          </button>
-        </div>
-      )}
+      {error && <p role="alert">{error}</p>}
+      {reports.isError && <p role="alert">{reports.error.message}</p>}
       {reports.isPending ? (
         <DataState state="loading" observedAt={null} />
       ) : (
@@ -102,14 +101,16 @@ export function ReportsPage() {
                 className="report-form"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void action(() =>
-                    api.request("/reports", {
-                      method: "POST",
-                      body: JSON.stringify({
-                        title,
-                        dashboard_revision_id: revision,
+                  void action(
+                    () =>
+                      api.request("/reports", {
+                        method: "POST",
+                        body: JSON.stringify({
+                          title,
+                          dashboard_revision_id: revision,
+                        }),
                       }),
-                    }),
+                    reports.navigation.refresh,
                   );
                 }}
               >
@@ -141,23 +142,16 @@ export function ReportsPage() {
                       ))}
                   </select>
                 </label>
+                {dashboards.isPending && <p>Loading published dashboards.</p>}
                 {dashboards.isError && (
                   <p role="alert">
-                    Published dashboards unavailable.{" "}
-                    <button
-                      type="button"
-                      onClick={() => void dashboards.refetch()}
-                    >
-                      Retry dashboards
-                    </button>
+                    Published dashboards unavailable. {dashboards.error.message}
                   </p>
                 )}
-                {dashboards.data?.has_more && (
-                  <p>
-                    Showing the first dashboard page. Open Dashboards to find
-                    and publish a recent revision.
-                  </p>
-                )}
+                <ReportPagination
+                  label="published dashboards"
+                  navigation={dashboards.navigation}
+                />
                 <button
                   disabled={
                     busy ||
@@ -171,7 +165,13 @@ export function ReportsPage() {
               </form>
               <ReportScheduleForm
                 reports={reports.data.items}
-                onSaved={() => void schedules.refetch()}
+                pages={
+                  <ReportPagination
+                    label="reports for scheduling"
+                    navigation={reports.navigation}
+                  />
+                }
+                onSaved={() => void schedules.navigation.refresh()}
               />
             </div>
             <h2>Report definitions</h2>
@@ -190,73 +190,87 @@ export function ReportsPage() {
                     disabled={
                       busy || !identity?.permissions.includes("analyze")
                     }
-                    onClick={() => void action(() => client.run(r.id))}
+                    onClick={() =>
+                      void action(
+                        () => client.run(r.id),
+                        jobs.navigation.refresh,
+                      )
+                    }
                   >
                     Capture {r.title}
                   </button>
                 </li>
               ))}
             </ul>
-            {reports.data.has_more && (
-              <p>Showing the latest 100 report definitions.</p>
-            )}
-            <h2>Recent exports and report jobs</h2>
-            {!reports.data.jobs.length && (
-              <p>
-                No captured output yet. Export rows from Explore or capture a
-                report above.
-              </p>
-            )}
-            <ul className="report-list">
-              {reports.data.jobs.map((j) => (
-                <li key={j.id}>
-                  <strong>
-                    {j.kind} · {j.state}
-                  </strong>
-                  <span>{j.created_at}</span>
-                  {j.state === "succeeded" && j.artifact_id && (
-                    <>
-                      <a
-                        href={
-                          "/api/v1/artifacts/" + j.artifact_id + "/download"
-                        }
-                      >
-                        Download {j.kind}
-                      </a>
-                      {j.kind === "report" && (
-                        <button onClick={() => setSelected(j.artifact_id)}>
-                          View snapshot
-                        </button>
-                      )}
-                    </>
-                  )}
-                  {["queued", "running"].includes(j.state) && (
-                    <button
-                      disabled={
-                        busy || !identity?.permissions.includes("analyze")
-                      }
-                      onClick={() => void action(() => client.cancel(j.id))}
-                    >
-                      Cancel {j.kind}
-                    </button>
-                  )}
-                  {["failed", "interrupted", "cancelled"].includes(j.state) && (
-                    <span>
-                      No downloadable result.{" "}
-                      {j.error_code?.replaceAll("_", " ")}.
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-            <p>
-              Showing the latest 100 jobs. Expired downloads report their
-              expiry; stored files are never regenerated by a download.
-            </p>
           </>
         )
       )}
+      <ReportPagination
+        label="report definitions"
+        navigation={reports.navigation}
+      />
+      <h2>Recent exports and report jobs</h2>
+      {jobs.isPending && <DataState state="loading" observedAt={null} />}
+      {jobs.isError && <p role="alert">{jobs.error.message}</p>}
+      {jobs.data && (
+        <>
+          {!jobs.data.items.length && (
+            <p>
+              No captured output yet. Export rows from Explore or capture a
+              report above.
+            </p>
+          )}
+          <ul className="report-list">
+            {jobs.data.items.map((j) => (
+              <li key={j.id}>
+                <strong>
+                  {j.kind} · {j.state}
+                </strong>
+                <span>{j.created_at}</span>
+                {j.state === "succeeded" && j.artifact_id && (
+                  <>
+                    <a
+                      href={"/api/v1/artifacts/" + j.artifact_id + "/download"}
+                    >
+                      Download {j.kind}
+                    </a>
+                    {j.kind === "report" && (
+                      <button onClick={() => setSelected(j.artifact_id)}>
+                        View snapshot
+                      </button>
+                    )}
+                  </>
+                )}
+                {["queued", "running"].includes(j.state) && (
+                  <button
+                    disabled={
+                      busy || !identity?.permissions.includes("analyze")
+                    }
+                    onClick={() =>
+                      void action(() => client.cancel(j.id), jobs.refetch)
+                    }
+                  >
+                    Cancel {j.kind}
+                  </button>
+                )}
+                {["failed", "interrupted", "cancelled"].includes(j.state) && (
+                  <span>
+                    No downloadable result. {j.error_code?.replaceAll("_", " ")}
+                    .
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p>
+            Downloads expire according to retention. Stored files are never
+            regenerated by a download.
+          </p>
+        </>
+      )}
+      <ReportPagination label="jobs" navigation={jobs.navigation} />
       <h2>Schedules</h2>
+      {schedules.isError && <p role="alert">{schedules.error.message}</p>}
       {schedules.isPending ? (
         <DataState state="loading" observedAt={null} />
       ) : (
@@ -268,25 +282,44 @@ export function ReportsPage() {
               {schedules.data.items.map((s) => (
                 <li key={s.id}>
                   <strong>
-                    {reports.data?.items.find((r) => r.id === s.report_id)
-                      ?.title ?? "Report"}{" "}
-                    · {s.paused ? "paused" : "active"}
+                    {s.report_title ?? "Report"} ·{" "}
+                    {s.paused ? "paused" : "active"}
                   </strong>
                   <span>
-                    {String(s.schedule.hour).padStart(2, "0")}:
-                    {String(s.schedule.minute).padStart(2, "0")} {s.timezone}{" "}
-                    daily · next {s.next_run_at}
+                    {typeof s.schedule.hour === "number" &&
+                      typeof s.schedule.minute === "number" && (
+                        <>
+                          {String(s.schedule.hour).padStart(2, "0")}:
+                          {String(s.schedule.minute).padStart(2, "0")}{" "}
+                          {s.timezone} daily
+                        </>
+                      )}
+                    {s.next_run_at && (
+                      <>
+                        {" "}
+                        · {s.error_code ? "pending since" : "next"}{" "}
+                        {s.next_run_at}
+                      </>
+                    )}
                   </span>
+                  {s.error_code && (
+                    <span>
+                      {scheduleErrors[s.error_code] ??
+                        "The schedule needs attention."}
+                    </span>
+                  )}
                   <button
                     disabled={
                       busy || !identity?.permissions.includes("analyze")
                     }
                     onClick={() =>
-                      void action(() =>
-                        api.request("/schedules/" + s.id, {
-                          method: "PATCH",
-                          body: JSON.stringify({ paused: !s.paused }),
-                        }),
+                      void action(
+                        () =>
+                          api.request("/schedules/" + s.id, {
+                            method: "PATCH",
+                            body: JSON.stringify({ paused: !s.paused }),
+                          }),
+                        schedules.refetch,
                       )
                     }
                   >
@@ -295,12 +328,10 @@ export function ReportsPage() {
                 </li>
               ))}
             </ul>
-            {schedules.data.has_more && (
-              <p>Showing the latest 100 schedules.</p>
-            )}
           </>
         )
       )}
+      <ReportPagination label="schedules" navigation={schedules.navigation} />
       {selected && (
         <section
           aria-label="Stored report snapshot"

@@ -75,7 +75,7 @@ class WorkspaceRepository:
         rows=(await self.session.execute(query.order_by(column.desc(),table.c.id.desc()).limit(limit+1))).mappings().all()
         more=len(rows)>limit
         rows=rows[:limit]
-        items=[await present(row) for row in rows]
+        items=[await present(row) for row in rows] if present else [dict(row) for row in rows]
         after,_=await self.snapshot(statement)
         # Carry the traversal's original watermark so a changed result cannot silently
         # become a snapshot on the next continuation. Refresh starts a new traversal.

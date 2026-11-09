@@ -8,6 +8,7 @@ from uuid import uuid4
 from pydantic import BaseModel,ConfigDict,Field,field_validator
 from sqlalchemy import Table,Column,Text,Boolean,DateTime,select,func,update
 from sqlalchemy.dialects.postgresql import JSONB
+from app.api.problems import Problem
 from app.models.articles import metadata
 from app.models.access import users
 from app.auth.permissions import Principal
@@ -16,10 +17,12 @@ from app.jobs.reports import resolve_report
 from app.jobs.store import JobStore
 from app.auth.audit import record_audit
 
-POLICY='Daily local time; nonexistent times skipped; ambiguous times run once at first fold; downtime coalesces to latest due fire; external delivery disabled.'
+POLICY = ('Daily local time; nonexistent times skipped; ambiguous times run once at first fold; '
+          'downtime coalesces to latest due fire. Invalid schedules pause until resumed. '
+          'External delivery is disabled.')
 schedules=Table('schedules',metadata,Column('id',Text,primary_key=True),Column('owner_id',Text),Column('report_id',Text),
     Column('job_type',Text),Column('spec',JSONB),Column('timezone',Text),Column('schedule',JSONB),
-    Column('next_run_at',DateTime(timezone=True)),Column('paused',Boolean),Column('created_at',DateTime(timezone=True)),Column('updated_at',DateTime(timezone=True)))
+    Column('next_run_at',DateTime(timezone=True)),Column('paused',Boolean),Column('error_code',Text),Column('created_at',DateTime(timezone=True)),Column('updated_at',DateTime(timezone=True)))
 
 class DailySchedule(BaseModel):
     model_config=ConfigDict(extra='forbid')
@@ -66,25 +69,71 @@ def latest_fire(now,spec):
     raise ValueError('No due fire')
 
 
-async def tick(factory,registry,*,now=None):
-    count=0;store=JobStore(factory,registry)
-    async with factory() as session,session.begin():
-        now=now or await session.scalar(select(func.clock_timestamp()))
-        due=(await session.execute(select(schedules).where(schedules.c.paused.is_(False),schedules.c.next_run_at<=now)
-            .order_by(schedules.c.next_run_at,schedules.c.id).limit(100).with_for_update(skip_locked=True))).mappings().all()
-        for row in due:
-            user=(await session.execute(select(users).where(users.c.id==row['owner_id']))).mappings().one()
-            if user['disabled'] or user['bootstrap_pending'] or user['role'] not in {'analyst','operator','admin'}:
-                await session.execute(update(schedules).where(schedules.c.id==row['id']).values(paused=True,updated_at=now))
-                continue
-            spec=DailySchedule(timezone=row['timezone'],**row['schedule'])
-            fire=latest_fire(now,spec)
-            if fire<row['next_run_at']:continue
-            payload=resolve_report(row['spec'],fire).model_copy(update={'accepted_at':now})
-            await store.enqueue(Principal(user['id'],user['email'],user['role']),JobKind.REPORT,payload.model_dump(),
-                idempotency_key='schedule:'+row['id']+':'+fire.isoformat(),request_id=uuid4().hex,session=session,
-                schedule_id=row['id'],scheduled_for=fire)
-            await session.execute(update(schedules).where(schedules.c.id==row['id']).values(next_run_at=next_fire(now,spec.timezone,spec.hour,spec.minute),updated_at=now))
-            await record_audit(session,actor_id=row['owner_id'],action='schedule.fire',target=row['id'],request_id=uuid4().hex,after={'state':'queued'})
-            count+=1
+
+def due_fire(row, now):
+    try:
+        spec = DailySchedule.model_validate({**row['schedule'], 'timezone': row['timezone']})
+        fire = latest_fire(now, spec)
+        if fire < row['next_run_at']:
+            raise ValueError('Stored next run is inconsistent with daily schedule')
+        return fire, next_fire(now, spec.timezone, spec.hour, spec.minute)
+    except (TypeError, ValueError):
+        raise Problem(422, 'schedule_specification', 'Invalid daily schedule') from None
+
+
+_SCHEDULE_FAILURES = {
+    (403, 'permission_denied'),
+    (409, 'job_idempotency_conflict'),
+    (422, 'job_payload'),
+    (422, 'job_specification'),
+    (422, 'report_query'),
+    (422, 'schedule_specification'),
+    (503, 'job_unsupported'),
+}
+
+
+async def _enqueue_due(session, store, row, now, request_id):
+    if row['job_type'] != JobKind.REPORT:
+        raise Problem(422, 'schedule_specification', 'Unsupported scheduled job type')
+    user = (await session.execute(select(users).where(users.c.id == row['owner_id']))).mappings().one()
+    if user['disabled'] or user['bootstrap_pending']:
+        raise Problem(403, 'permission_denied', 'Permission denied')
+    fire, following = due_fire(row, now)
+    payload = resolve_report(row['spec'], fire).model_copy(update={'accepted_at': now})
+    await store.enqueue(Principal(user['id'], user['email'], user['role']), JobKind.REPORT, payload.model_dump(),
+        idempotency_key=f"schedule:{row['id']}:{fire.isoformat()}", request_id=request_id, session=session,
+        schedule_id=row['id'], scheduled_for=fire)
+    await session.execute(update(schedules).where(schedules.c.id == row['id']).values(
+        next_run_at=following, updated_at=now))
+    await record_audit(session, actor_id=row['owner_id'], action='schedule.fire', target=row['id'],
+                       request_id=request_id, after={'state': 'queued'})
+
+
+async def tick(factory, registry, *, now=None):
+    count = 0
+    store = JobStore(factory, registry)
+    async with factory() as session:
+        for _ in range(100):
+            async with session.begin():
+                if now is None:
+                    now = await session.scalar(select(func.clock_timestamp()))
+                row = (await session.execute(select(schedules).where(
+                    schedules.c.paused.is_(False), schedules.c.next_run_at <= now)
+                    .order_by(schedules.c.next_run_at, schedules.c.id)
+                    .limit(1).with_for_update(skip_locked=True))).mappings().one_or_none()
+                if row is None:
+                    break
+                request_id = uuid4().hex
+                try:
+                    async with session.begin_nested():
+                        await _enqueue_due(session, store, row, now, request_id)
+                except Problem as error:
+                    if (error.status, error.code) not in _SCHEDULE_FAILURES:
+                        raise
+                    await session.execute(update(schedules).where(schedules.c.id == row['id']).values(
+                        paused=True, error_code=error.code, updated_at=now))
+                    await record_audit(session, actor_id=row['owner_id'], action='schedule.fail', target=row['id'],
+                        request_id=request_id, reason=error.code, after={'state': 'paused', 'error_code': error.code})
+                else:
+                    count += 1
     return count

@@ -1,6 +1,5 @@
 """Short owned transactions; PostgreSQL time is authoritative for every fence."""
 import hashlib
-import json
 import re
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -14,7 +13,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.api.problems import Problem
 from app.auth.permissions import Principal, enforce_permission
 from app.domain.audit import record_job_audit
-from app.jobs.handlers import HandlerRegistry, JobKind, RetryPolicy
+from app.jobs.handlers import HandlerRegistry, JobKind, RetryPolicy, canonical_job_payload
 from app.models.access import users
 from app.models.articles import metadata
 
@@ -93,14 +92,10 @@ class JobStore:
                       idempotency_key: str, request_id: str, session=None,
                       schedule_id: str | None=None, scheduled_for=None):
         spec = self.registry.require(kind)
-        validated = spec.validate(payload).model_dump(mode='json')
-        try:
-            canonical = json.dumps(validated, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False)
-        except (ValueError, TypeError):
-            raise Problem(422, 'job_payload', 'Invalid finite job specification') from None
-        if len(canonical.encode()) > 65536 or not isinstance(idempotency_key, str) or not 1 <= len(idempotency_key) <= 256:
+        validated, canonical = canonical_job_payload(spec.validate(payload))
+        if not isinstance(idempotency_key, str) or not 1 <= len(idempotency_key) <= 256:
             raise Problem(422, 'job_specification', 'Invalid bounded job specification')
-        payload_hash = hashlib.sha256(canonical.encode()).hexdigest()
+        payload_hash = hashlib.sha256(canonical).hexdigest()
         key_hash = hashlib.sha256(idempotency_key.encode()).hexdigest()
         async def persist(session):
             await self._actor(session, actor, permission(kind))
@@ -114,7 +109,8 @@ class JobStore:
             if row is None:
                 row = (await session.execute(select(*JOB_FIELDS).where(jobs.c.owner_id==actor.id,
                     jobs.c.idempotency_hash==key_hash))).mappings().one()
-                if row['kind'] != kind.value or row['payload_hash'] != payload_hash:
+                if (row['kind'] != kind.value or row['payload_hash'] != payload_hash
+                        or (row['schedule_id'], row['scheduled_for']) != (schedule_id, scheduled_for)):
                     raise Problem(409, 'job_idempotency_conflict', 'Idempotency key already used for another specification')
             else:
                 await record_job_audit(session,row=row,action='enqueue',actor_id=actor.id,request_id=request_id)

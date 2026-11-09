@@ -58,14 +58,19 @@ class ReportPayload(BaseModel):
 
 
 def resolve_report(row,now):
-    document=DashboardDocument.model_validate(row['query_spec'])
-    widgets=[]
-    for widget in document.widgets:
-        start,end=widget.query.filters.window(now)
-        query=widget.query.model_copy(update={'filters':widget.query.filters.model_copy(update={'from_':start,'to':end})})
-        widgets.append(widget.model_copy(update={'query':query}))
-    return ReportPayload(report_id=row['id'],title=row['title'],dashboard_revision_id=row['dashboard_revision_id'],
-        definition_version=row['version'],document=document.model_copy(update={'widgets':widgets}),accepted_at=now)
+    try:
+        document = DashboardDocument.model_validate(row['query_spec'], context={'analytics_as_of': now})
+        widgets = []
+        for widget in document.widgets:
+            _, (start, end) = widget.query.windows(now)[0]
+            filters = widget.query.filters.model_copy(update={'from_': start, 'to': end})
+            query = widget.query.model_copy(update={'filters': filters})
+            widgets.append(widget.model_copy(update={'query': query}))
+        return ReportPayload(report_id=row['id'], title=row['title'],
+            dashboard_revision_id=row['dashboard_revision_id'], definition_version=row['version'],
+            document=document.model_copy(update={'widgets': widgets}), accepted_at=now)
+    except (ValueError, KeyError):
+        raise Problem(422, 'report_query', 'Report query is invalid for this capture time') from None
 
 
 async def report_job(context,payload,settings,dataset_factory,storage):

@@ -81,16 +81,56 @@ test("selected export download, pinned report chart and table, IANA schedule", a
   expect(published.ok(), await published.text()).toBeTruthy();
   await page.getByRole("link", { name: "Reports", exact: true }).click();
   await page.getByLabel("Report title").fill("Daily source report");
+  const dashboard = page.getByRole("combobox", {
+    name: "Published dashboard",
+    exact: true,
+  });
+  await expect(dashboard.locator("option")).toHaveCount(1);
+  await page.getByRole("button", { name: "Next published dashboards" }).click();
+  await expect(dashboard.locator("option")).toHaveCount(2);
+  await dashboard.selectOption(item.draft_revision_id);
+  const [savedReport] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/v1/reports") &&
+        response.request().method() === "POST",
+    ),
+    page.getByRole("button", { name: "Save report definition" }).click(),
+  ]);
+  expect(savedReport.ok(), await savedReport.text()).toBeTruthy();
   await page
-    .getByLabel("Published dashboard")
-    .selectOption(item.draft_revision_id);
-  await page.getByRole("button", { name: "Save report definition" }).click();
+    .getByRole("button", { name: "Next reports for scheduling" })
+    .click();
   await expect(
     page.getByRole("button", { name: "Capture Daily source report" }),
   ).toBeVisible();
+  const [capture] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/run") &&
+        response.request().method() === "POST",
+    ),
+    page.getByRole("button", { name: "Capture Daily source report" }).click(),
+  ]);
+  expect(capture.ok(), await capture.text()).toBeTruthy();
+  const capturedJob = (await capture.json()).item.id;
+  await expect
+    .poll(async () => {
+      const response = await page.request.get("/api/v1/jobs/" + capturedJob);
+      return (await response.json()).item.state;
+    })
+    .toBe("succeeded");
+  const jobPage = page.getByRole("navigation", { name: "jobs pages" });
+  await jobPage.getByRole("button", { name: "Refresh jobs" }).click();
+  await jobPage.getByRole("button", { name: "Next jobs" }).click();
+  const olderDownload = page.waitForEvent("download");
   await page
-    .getByRole("button", { name: "Capture Daily source report" })
+    .getByRole("link", { name: "Download export", exact: true })
     .click();
+  const olderFile = await (await olderDownload).path();
+  expect(await fs.readFile(olderFile!, "utf8")).toBe(
+    await fs.readFile(file!, "utf8"),
+  );
   await page.getByRole("button", { name: "View snapshot" }).click();
   await expect(
     page.getByRole("img", { name: "Frozen source counts chart" }),
@@ -102,8 +142,32 @@ test("selected export download, pinned report chart and table, IANA schedule", a
     .getByRole("combobox", { name: "Report", exact: true })
     .selectOption({ label: "Daily source report" });
   await page.getByLabel("IANA timezone").fill("America/New_York");
-  await page.getByRole("button", { name: "Save schedule" }).click();
+  const [savedSchedule] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/v1/schedules") &&
+        response.request().method() === "POST",
+    ),
+    page.getByRole("button", { name: "Save schedule" }).click(),
+  ]);
+  expect(savedSchedule.ok(), await savedSchedule.text()).toBeTruthy();
+  await page.getByRole("button", { name: "Next schedules" }).click();
   await expect(page.getByText(/America\/New_York daily/)).toBeVisible();
+  const failedSchedule = page
+    .getByRole("listitem")
+    .filter({ hasText: "Expired range report · paused" });
+  await expect(failedSchedule).toContainText("paused");
+  await expect(failedSchedule).toContainText(
+    "The report query is invalid for the scheduled time.",
+  );
+  const activeSchedule = page
+    .getByRole("listitem")
+    .filter({ hasText: "Archived schedule report · active" });
+  await expect(activeSchedule).toHaveCount(1);
+  await activeSchedule.getByRole("button", { name: "Pause schedule" }).click();
+  await expect(
+    page.getByText("Archived schedule report · paused").last(),
+  ).toBeVisible();
   await page.screenshot({
     path: info.outputPath("reports-desktop.png"),
     fullPage: true,

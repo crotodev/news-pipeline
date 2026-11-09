@@ -1,15 +1,17 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useSession } from "../../app/providers";
 import type { Report } from "./reportsApi";
 export function ReportScheduleForm({
   reports,
+  pages,
   onSaved,
 }: {
   reports: Report[];
+  pages: ReactNode;
   onSaved: () => void;
 }) {
   const { api, identity } = useSession(),
-    [report, setReport] = useState(""),
+    [report, setReport] = useState<Report | null>(null),
     [zone, setZone] = useState(identity?.timezone ?? "UTC"),
     [time, setTime] = useState("09:00"),
     [error, setError] = useState(""),
@@ -23,7 +25,7 @@ export function ReportScheduleForm({
       await api.request("/schedules", {
         method: "POST",
         body: JSON.stringify({
-          report_id: report,
+          report_id: report?.id,
           timezone: zone,
           hour,
           minute,
@@ -48,11 +50,18 @@ export function ReportScheduleForm({
       <label>
         Report
         <select
-          value={report}
-          onChange={(e) => setReport(e.target.value)}
+          value={report?.id ?? ""}
+          onChange={(e) =>
+            setReport(
+              reports.find((item) => item.id === e.target.value) ?? null,
+            )
+          }
           required
         >
           <option value="">Choose report</option>
+          {report && !reports.some((item) => item.id === report.id) && (
+            <option value={report.id}>{report.title}</option>
+          )}
           {reports.map((r) => (
             <option key={r.id} value={r.id}>
               {r.title}
@@ -60,6 +69,7 @@ export function ReportScheduleForm({
           ))}
         </select>
       </label>
+      {pages}
       <label>
         IANA timezone
         <input
