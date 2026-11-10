@@ -131,6 +131,8 @@ class JobStore:
         async with self.factory() as session, session.begin():
             row = await self._owned(session,actor,id)
             await self._actor(session,actor,permission(row['kind']))
+            if row['kind'] in (JobKind.ALERT_EVALUATION, JobKind.ALERT_DELIVERY):
+                raise Problem(409, 'job_cancel_state', 'Alert work is managed by the scheduler')
             if row['state'] in ('queued','running') and not row['cancel_requested']:
                 row = (await session.execute(update(jobs).where(jobs.c.id==id,
                     jobs.c.epoch==row['epoch'],jobs.c.lease_owner==row['lease_owner']).values(
@@ -144,6 +146,8 @@ class JobStore:
         async with self.factory() as session, session.begin():
             row = await self._owned(session,actor,id)
             await self._actor(session,actor,'operate')
+            if row['kind'] in (JobKind.ALERT_EVALUATION, JobKind.ALERT_DELIVERY):
+                raise Problem(409, 'job_retry_state', 'Alert work is managed by the scheduler')
             spec = self.registry.require(JobKind(row['kind']))
             spec.validate_wire(row['payload'])
             if row['state'] not in ('failed','interrupted'):

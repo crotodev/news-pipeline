@@ -24,6 +24,8 @@ class JobKind(StrEnum):
     REPLAY = 'replay'
     IMPORT = 'import'
     RETENTION = 'retention'
+    ALERT_EVALUATION = 'alert_evaluation'
+    ALERT_DELIVERY = 'alert_delivery'
 
 
 class RetryPolicy(StrEnum):

@@ -344,7 +344,7 @@ def test_jobs_migration_physical_contract_and_roundtrip(database):
             command.downgrade(config,'0003c_workspace_versions')
             assert not names & set(inspect(connection).get_table_names())
             command.upgrade(config,'head')
-            assert connection.scalar(text('SELECT version_num FROM alembic_version'))=='0004c_schedule_error'
+            assert connection.scalar(text('SELECT version_num FROM alembic_version'))=='0005_alerts_and_rollups'
             assert 'error_code' in {c['name'] for c in inspect(connection).get_columns('schedules')}
     finally: engine.dispose()
 

@@ -15,6 +15,14 @@ CATALOG = {
     "analytics_lag": '(pipeline_analytics_lag or pipeline_offset_unavailable{stage="analytics"} or '+CONTROLS+')',
     "model_latency": '(pipeline_probe_latency_ms{service="model_api"} or '+CONTROLS+')',
 }
+ALERT_QUERIES = {
+    "alert_spark_backlog": 'pipeline_spark_backlog or pipeline_offset_unavailable{stage="spark"} or pipeline_evidence_timestamp_seconds{stage="spark"}',
+    "alert_analytics_lag": 'pipeline_analytics_lag or pipeline_offset_unavailable{stage="analytics"} or pipeline_evidence_timestamp_seconds{stage="analytics"}',
+    "alert_source_freshness": 'pipeline_analytics_lag or pipeline_offset_unavailable{stage="analytics"} or pipeline_state{component="database"}',
+    "alert_model_latency": 'pipeline_probe_latency_ms{service="model_api"}',
+    "alert_model_availability": 'pipeline_state{component="model_api"}',
+}
+CATALOG.update({name: f"({query} or {CONTROLS})" for name, query in ALERT_QUERIES.items()})
 TARGETS = {"spark_backlog": "pipeline_spark_backlog", "analytics_lag": "pipeline_analytics_lag", "model_latency": "pipeline_probe_latency_ms"}
 STAGES = {"spark_backlog": "spark", "analytics_lag": "analytics"}
 LABELS = {"topic", "stage", "reason", "component", "state", "kind", "storage", "service"}
@@ -36,7 +44,8 @@ def interpret(series, name, *, now, historical):
         return (-ROUNDING_S <= (clock-at).total_seconds() <= 30
                 and -ROUNDING_S <= (clock-point.timestamp).total_seconds() <= 30)
 
-    output = series if name == "pipeline_status" else [point for point in series
+    retain_controls = name == "pipeline_status" or name in ALERT_QUERIES
+    output = series if retain_controls else [point for point in series
         if point.name == TARGETS[name] or (point.name == "pipeline_offset_unavailable" and point.labels.get("stage") == STAGES.get(name))]
     any_fresh = any(fresh(point) for point in series if point.name == "pipeline_collector_fresh")
     for point in output:
@@ -47,7 +56,7 @@ def interpret(series, name, *, now, historical):
     if not output:
         return MetricObservation(state="empty", observed_at=observed, reason="metrics_absent")
     reasons = [point for point in output if point.name == "pipeline_offset_unavailable" and point.value == 1]
-    if name != "pipeline_status":
+    if not retain_controls:
         for point in output:
             if point.name == TARGETS[name] and any(reason.timestamp == point.timestamp and (not point.labels.get("topic") or reason.labels.get("topic") == point.labels["topic"]) for reason in reasons):
                 point.value = None

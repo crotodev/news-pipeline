@@ -42,7 +42,7 @@ async def test_overview_keeps_failure_evidence_when_metrics_unavailable(ops_env)
     response = await client.get("/api/v1/overview")
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["incidents_available"] is False
+    assert body["incidents_available"] is True
     assert body["metrics"]["state"] == "unavailable"
     assert body["failures"][0]["kind"] in ("batch.failed", "sink.failed")
     assert "secret article body" not in response.text

@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.config import Settings
+from app.api.alerts import router as alerts_router
 from app.api.jobs import router as jobs_router
 from app.jobs.handlers import HandlerRegistry
 from app.jobs.runtime import registry
@@ -58,6 +59,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(exports_router)
     app.include_router(reports_router)
     app.include_router(jobs_router)
+    app.include_router(alerts_router)
     app.include_router(workspace_router)
     app.include_router(models_router)
     app.include_router(quality_router)

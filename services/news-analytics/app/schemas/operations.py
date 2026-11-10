@@ -127,7 +127,7 @@ class StageView(BaseModel):
     observed_at: datetime | None
 
 class OverviewView(Envelope):
-    incidents_available: Literal[False] = False
+    incidents_available: bool = True
     failures: list[EventView]
     stages: list[StageView]
     metrics: MetricsView

@@ -3,9 +3,11 @@ import asyncio
 from contextlib import suppress
 from dataclasses import dataclass
 
+from sqlalchemy import select
+
 from app.api.problems import Problem
 from app.jobs.handlers import RetryableJobError, RetryPolicy
-from app.jobs.store import JobStore, Lease
+from app.jobs.store import JobStore, Lease, fence, jobs
 
 
 class LeaseLost(Exception):
@@ -26,6 +28,15 @@ class JobContext:
     store: JobStore
     lease: Lease
     lease_seconds: float
+
+    async def lock_effect(self, session):
+        """Lock the job row, then verify the current clock, epoch and cancellation."""
+        await session.execute(select(jobs.c.id).where(jobs.c.id == self.lease.id).with_for_update())
+        cancelled = await session.scalar(select(jobs.c.cancel_requested).where(*fence(self.lease)))
+        if cancelled is None:
+            raise LeaseLost()
+        if cancelled:
+            raise JobCancelled()
 
     async def checkpoint(self):
         cancelled = await self.store.heartbeat(self.lease,lease_seconds=self.lease_seconds)

@@ -1,6 +1,6 @@
 # Reproducible exports and stored reports
 
-Set `ANALYTICS_ARTIFACT_ROOT` to an operator-owned, absolute local directory shared by the API and worker. Leave it unset to disable export/report job execution. Never expose that directory through a static web server. Run the additive database migrations through head `0004c_schedule_error`; Task22 reuses the report, schedule, job and artifact tables.
+Set `ANALYTICS_ARTIFACT_ROOT` to an operator-owned, absolute local directory shared by the API and worker. Leave it unset to disable export/report job execution. Never expose that directory through a static web server. Run the additive database migrations through the current head.
 
 From `services/news-analytics` with Python 3.11 and the normal `ANALYTICS_DATABASE_URL` and session settings:
 
@@ -11,7 +11,7 @@ python -m app.jobs.main tick
 python -m app.jobs.main purge
 ```
 
-Keep a worker running. Invoke `tick` once per minute using the local operator's scheduler. Invoke `purge` regularly (up to 1000 expired terminal artifacts per call) to remove expired terminal artifacts and free quota. Tick and purge are explicit local entry points; the API does not silently start a scheduler. All processes must use the same database, artifact root, serializer version, and limit settings. External email/webhook delivery is disabled.
+Keep a worker running. Invoke `tick` every 30 seconds using the local operator's scheduler. This also enqueues due alert evaluations. The report schedules retain their daily wall-clock cadence. Invoke `purge` regularly (up to 1000 expired terminal artifacts per call) to remove expired terminal artifacts and free quota. Tick and purge are explicit local entry points; the API does not silently start a scheduler. All processes must use the same database, artifact root, serializer version, and limit settings. External email/webhook delivery is disabled.
 
 Explorer's **Export rows** control exports the visible columns, either explicit selected row IDs on the current page or the entire filtered dataset. The page checkbox never selects unseen pages. CSV, JSONL and Parquet use the same canonical filters, grain, immutable ID tie-breaker, and UTC half-open interval. Relative time resolves at acceptance, once; idempotent resubmission reuses the accepted payload. Queue wait has its own bound (`ANALYTICS_EXPORT_QUEUE_TIMEOUT_SECONDS`, default 86400). The data snapshot is acquired when execution starts and is separately timestamped in the manifest. An API page watermark is never used to certify export consistency.
 

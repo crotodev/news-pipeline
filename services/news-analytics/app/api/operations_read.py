@@ -113,4 +113,4 @@ async def overview(request: Request,spec: OperationsFilters=Depends(filters),ses
         by_topic={p.labels.get("topic"):p.value for p in points}
         return sum(by_topic[topic] for topic in topics) if metrics.state=="ok" and not reasons and all(topic in by_topic for topic in topics) else None
     settings=request.app.state.settings
-    return {**envelope(request,items=failures),"incidents_available":False,"failures":failures,"stages":stages,"metrics":metrics,"backlog":total("pipeline_spark_backlog","spark",[settings.raw_topic]),"analytics_lag":total("pipeline_analytics_lag","analytics",[settings.raw_topic,settings.enriched_topic,settings.events_topic])}
+    return {**envelope(request,items=failures),"incidents_available":True,"failures":failures,"stages":stages,"metrics":metrics,"backlog":total("pipeline_spark_backlog","spark",[settings.raw_topic]),"analytics_lag":total("pipeline_analytics_lag","analytics",[settings.raw_topic,settings.enriched_topic,settings.events_topic])}

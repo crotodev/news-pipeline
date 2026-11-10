@@ -3,13 +3,15 @@
 python -m app.jobs.main worker [--once]
 python -m app.jobs.main tick
 python -m app.jobs.main purge
-No outbound delivery is implemented. Run tick at least once per minute.
+Run tick every 30 seconds and keep a worker active. Outbound is opt-in.
 """
 import argparse
 import asyncio
 from uuid import uuid4
 from sqlalchemy.ext.asyncio import async_sessionmaker
+from app.alerts.delivery import enqueue_deliveries
 from app.config import Settings
+from app.jobs.alerts import enqueue_due
 from app.db import create_engine
 from app.jobs.runtime import registry
 from app.jobs.store import JobStore
@@ -24,7 +26,9 @@ async def run(args):
     dataset=async_sessionmaker(export_engine,expire_on_commit=False)
     storage=ArtifactStorage(settings,factory);handlers=registry(settings,factory,dataset,storage)
     try:
-        if args.command=='tick':print(await tick(factory,handlers))
+        if args.command=='tick':
+            print(await tick(factory,handlers) + await enqueue_due(factory,handlers)
+                  + await enqueue_deliveries(factory,handlers))
         elif args.command=='purge':print(await storage.purge())
         else:
             worker=Worker(JobStore(factory,handlers),'local-'+uuid4().hex)

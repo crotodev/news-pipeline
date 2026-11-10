@@ -32,7 +32,9 @@ def test_empty_database_upgrade_indexes_constraints_and_populated_upgrade():
             assert {"ingest_receipts", "consumer_offsets", "consumer_leases", "consumer_coverage",
                     "article_revisions", "article_observations", "inference_results", "inference_attempts",
                     "article_latest", "quarantine_records", "import_manifests",
-                    "jobs", "job_attempts", "job_items", "artifacts", "report_definitions", "schedules"} <= tables
+                    "jobs", "job_attempts", "job_items", "artifacts", "report_definitions", "schedules",
+                    "alert_rules", "alert_evaluations", "incidents", "incident_events", "silences",
+                    "notification_outbox", "analytics_rollups"} <= tables
             indexes = {row[0] for row in connection.execute(text("SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()"))}
             assert {"ix_article_scraped", "ix_article_source_scraped", "ix_article_fingerprint", "ix_article_search",
                     "ix_result_category_time", "ix_result_sentiment_time", "ix_result_input"} <= indexes
@@ -59,7 +61,7 @@ def test_empty_database_upgrade_indexes_constraints_and_populated_upgrade():
                 with connection.begin_nested():
                     connection.execute(text("INSERT INTO consumer_coverage(group_name,cluster_generation,topic,partition,initial_earliest,initial_highwater,next_offset,complete_through,gaps,status) VALUES ('g','c','t',0,5,20,8,8,'[]','gapped')"))
             assert connection.scalar(text("SELECT row_cursor FROM import_manifests WHERE id='fixture'")) == 7
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0004c_schedule_error"
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0005_alerts_and_rollups"
             row = connection.execute(text("SELECT paused, error_code FROM schedules WHERE id='schedule'")).one()
             assert row == (False, None)
             with pytest.raises(IntegrityError):

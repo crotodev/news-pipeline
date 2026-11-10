@@ -115,7 +115,11 @@ def test_enriched_before_raw_fixtures_keep_join_identity_without_order_assumptio
 def test_every_committed_fixture_has_an_explicit_validation_classification():
     manifest = fixture("fixture-manifest.json")
     covered = set(manifest["fixtures"])
-    actual = {p.name for p in CONTRACTS.iterdir() if p.suffix in {".json", ".bin"}} - {"event.schema.json", "article-metadata.schema.json", "identity-vectors.json", "fixture-manifest.json"}
+    documents = {p.name for p in CONTRACTS.iterdir() if p.suffix in {".json", ".bin"}}
+    schemas = {name for name in documents if name.endswith(".schema.json")}
+    for name in schemas:
+        Draft202012Validator.check_schema(fixture(name))
+    actual = documents - schemas - {"identity-vectors.json", "fixture-manifest.json"}
     assert covered == actual
     for name, classification in manifest["fixtures"].items():
         if classification == "invalid-json":

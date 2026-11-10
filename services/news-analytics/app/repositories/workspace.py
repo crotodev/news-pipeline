@@ -6,6 +6,7 @@ import json
 from sqlalchemy import select,update,delete,and_,or_,func,cast,Text,tuple_
 from app.models.access import saved_views,dashboards,dashboard_revisions,annotations
 from app.models.operations import crawl_runs
+from app.alerts.tables import incidents
 from app.auth.permissions import ownership_clause,enforce_permission
 from app.auth.audit import record_audit
 from app.api.problems import Problem
@@ -108,6 +109,9 @@ class WorkspaceRepository:
             if await article_detail(self.session,spec.target_id,self.settings,body=False) is None: raise Problem(404,'resource_not_found','Resource not found')
         elif spec.target_type=='run':
             if not await self.session.scalar(select(crawl_runs.c.run_id).where(crawl_runs.c.run_id==spec.target_id)): raise Problem(404,'resource_not_found','Resource not found')
+
+        elif spec.target_type=='incident':
+            if not await self.session.scalar(select(incidents.c.id).where(incidents.c.id==spec.target_id)): raise Problem(404,'resource_not_found','Resource not found')
 
     async def revision(self,id,document,version,title):
         revision_id=uuid4().hex

@@ -2,12 +2,44 @@
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import AnyHttpUrl, Field, SecretStr, field_validator, model_validator
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
 RetentionDays = Annotated[int, Field(ge=1, le=3650)]
 Generation = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.-]+$")]
+
+
+AlertName = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")]
+
+
+class AlertDestination(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    url: SecretStr
+    bearer_token: SecretStr | None = None
+
+    @field_validator("url")
+    @classmethod
+    def secure_endpoint(cls, value):
+        try:
+            url = urlsplit(value.get_secret_value())
+            if (url.scheme != "https" or not url.hostname or url.username or url.password
+                    or url.query or url.fragment or any(c.isspace() for c in value.get_secret_value())
+                    or url.port is not None and not 1 <= url.port <= 65535):
+                raise ValueError
+        except ValueError:
+            raise ValueError("Alert destinations require an exact HTTPS URL") from None
+        return value
+
+    @field_validator("bearer_token")
+    @classmethod
+    def bounded_token(cls, value):
+        if value is not None:
+            token = value.get_secret_value()
+            if not 1 <= len(token) <= 4096 or not all(32 < ord(c) < 127 for c in token):
+                raise ValueError("Invalid alert destination credential")
+        return value
 
 
 class Settings(BaseSettings):
@@ -55,6 +87,7 @@ class Settings(BaseSettings):
     collector_model_inventory_url: AnyHttpUrl | None = None
     collector_storage_paths: dict[Literal["checkpoint_free", "parquet_free"], str] = Field(default_factory=dict)
     prometheus_url: AnyHttpUrl | None = None
+    alert_destinations: dict[AlertName, AlertDestination] = Field(default_factory=dict, max_length=16)
     auth_mode: Literal["local", "oidc"] = "local"
     session_secret: SecretStr
     session_ttl_seconds: int = Field(default=28800, ge=60, le=604800)

@@ -3,6 +3,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import shutil
+import httpx
 
 from fastapi import FastAPI
 from fastapi.responses import PlainTextResponse
@@ -15,6 +16,9 @@ from app.collector.kafka import KafkaOffsets
 from app.domain.metrics import Backlog, measured_backlog, total_backlog
 from app.models.articles import consumer_offsets, consumer_coverage
 from app.models.operations import pipeline_events, stream_batches, service_observations, crawl_runs
+
+
+MODEL_NOT_READY = object()
 
 
 def _retrieve_exception(task):
@@ -132,15 +136,23 @@ class Collector:
                 spark[topic]=total_backlog(spark_parts); analytics[topic]=total_backlog(analytics_parts)
         latency={key:probe.latency_ms for key,probe in (("database",db),("kafka",broker)) if probe.latency_ms is not None}
         models={}
-        async def http_probe(url):
-            return await bounded_probe(lambda:http_document(url,timeout_s=self.timeout_s),timeout_s=self.timeout_s)
+        async def http_probe(name, url):
+            async def read():
+                try:
+                    return await http_document(url, timeout_s=self.timeout_s)
+                except httpx.HTTPStatusError as error:
+                    if name == "model_api" and error.response.status_code == 503:
+                        return MODEL_NOT_READY  # Explicit readiness failure from an observed response.
+                    raise
+            return await bounded_probe(read, timeout_s=self.timeout_s)
         names=list(self.probe_urls)
         urls=list(self.probe_urls.values())
         if self.model_inventory_url: names.append("model_inventory"); urls.append(self.model_inventory_url)
-        probes=await asyncio.gather(*(http_probe(url) for url in urls))
+        probes=await asyncio.gather(*(http_probe(name, url) for name, url in zip(names, urls)))
         for name,probe in zip(names,probes):
-            states[name]=probe.state
-            if probe.latency_ms is not None: latency[name]=probe.latency_ms
+            states[name]="degraded" if name == "model_api" and probe.value is MODEL_NOT_READY else probe.state
+            if probe.latency_ms is not None and probe.value is not MODEL_NOT_READY:
+                latency[name]=probe.latency_ms
             if name=="model_inventory" and probe.value is not None: models=active_models(probe.value)
         for kind,path in self.storage_paths.items():
             pending=self._storage_tasks.get(kind)

@@ -109,7 +109,7 @@ async def history(id:str,request:Request,repo=Depends(repository),limit:int=Quer
     return {'request_id':request.state.request_id,**await repo.history(id,limit,cursor)}
 
 @router.get('/annotations',response_model=AnnotationList)
-async def annotations(request:Request,repo=Depends(repository),limit:int=Query(50,ge=1,le=200),cursor:str|None=Query(None,min_length=1,max_length=8192),target_type:Literal['article','run','time_window']|None=None,target_id:str|None=Query(None,min_length=1,max_length=256),window_from:datetime|None=None,window_to:datetime|None=None):
+async def annotations(request:Request,repo=Depends(repository),limit:int=Query(50,ge=1,le=200),cursor:str|None=Query(None,min_length=1,max_length=8192),target_type:Literal['article','run','time_window','incident']|None=None,target_id:str|None=Query(None,min_length=1,max_length=256),window_from:datetime|None=None,window_to:datetime|None=None):
     if (target_type is None)!=(target_id is None): raise Problem(422,'annotation_target','Supply both target type and identity')
     if (window_from is None)!=(window_to is None) or (window_from is not None and target_type!='time_window'):
         raise Problem(422,'annotation_window','Supply both bounds for a time-window target')

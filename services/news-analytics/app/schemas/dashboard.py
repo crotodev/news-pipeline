@@ -1,4 +1,5 @@
 """Closed, versioned workspace documents shared with the composer."""
+import re
 from datetime import datetime, timedelta
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -91,13 +92,15 @@ class AnnotationWindow(StrictModel):
         return self
 
 class AnnotationWrite(StrictModel):
-    target_type: Literal['article','run','time_window']
+    target_type: Literal['article','run','time_window','incident']
     target_id: str = Field(min_length=1,max_length=256)
     time_range: AnnotationWindow | None = None
     body: str = Field(min_length=1,max_length=4000)
     @model_validator(mode='after')
     def target(self):
         if not self.body.strip(): raise ValueError('Annotation requires plain text')
+        if self.target_type=='incident' and not re.fullmatch(r'[0-9a-f]{32}', self.target_id):
+            raise ValueError('Incident annotations require an incident ID')
         if self.target_type=='time_window':
             if self.time_range is None or self.target_id!='window': raise ValueError('Time window requires explicit bounds and window identity')
         elif self.time_range is not None: raise ValueError('Only time-window annotations accept a time range')
