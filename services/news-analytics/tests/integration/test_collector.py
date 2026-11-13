@@ -64,7 +64,9 @@ async def test_paused_spark_and_advancing_analytics_have_independent_lag_and_idl
             assert await session.scalar(select(consumer_offsets.c.topic_id).where(consumer_offsets.c.topic==topic)) == identity
         stale = await collector.collect(now=datetime.now(timezone.utc)+timedelta(seconds=31))
         assert stale.spark[topic].value is None
-        assert stale.analytics[topic].value == 0  # Cursor re-observed from DB, independently fresh.
+        assert stale.analytics[topic].value is None  # Fresh DB cannot refresh an older broker observation.
+        assert stale.analytics[topic].reason == "progress_unavailable"
+        assert stale.evidence_times["kafka"] < stale.observed_at - timedelta(seconds=30)
     finally:
         await runner.close()
 
@@ -213,3 +215,78 @@ async def test_untrusted_topic_identity_extension_is_unknown_without_crashing_co
         generation="cluster",checkpoint_generation="checkpoint",topics=[topic],timeout_s=2)
     snapshot=await collector.collect()
     assert snapshot.spark[topic].reason=="topic_identity_unavailable"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure,reason", [
+    ("missing_partition", "topic_identity_unavailable"),
+    ("generation", "offset_generation_mismatch"),
+    ("topic_identity", "offset_generation_mismatch"),
+    ("retention", "retention_gap"), ("lag", None),
+])
+async def test_current_analytics_coverage_validates_every_broker_partition(ingestion_db, broker, failure, reason):
+    from app.collector.kafka import KafkaOffsets
+    from app.collector.main import Collector
+    from app.collector.exporter import render
+    from app.ingestion.consumer import Ingestor
+    from app.models.articles import consumer_offsets
+    factory, _ = ingestion_db
+    config, kinds, create, produce = broker
+    topic = create(partitions=2)
+    produce(topic, b'{}', partition=0)
+    produce(topic, b'{}', partition=1)
+    offsets = KafkaOffsets(config["bootstrap.servers"], "current", timeout_s=3)
+    parts = await asyncio.to_thread(offsets.snapshot, [topic])
+    ingest = Ingestor(factory, group="bound-group", generation="current", topic_kinds=kinds)
+    for part in parts:
+        if failure == "missing_partition" and part.partition == 1:
+            continue
+        owned = await ingest.assign(topic, part.partition, 0, 0, topic_id=part.topic_id)
+        await ingest.leases.release(owned.token)
+    async with factory() as session, session.begin():
+        await session.execute(consumer_offsets.update().values(next_offset=1))
+        if failure == "topic_identity":
+            await session.execute(consumer_offsets.update().where(consumer_offsets.c.partition == 1).values(topic_id="old"))
+        elif failure == "retention":
+            await session.execute(consumer_offsets.update().where(consumer_offsets.c.partition == 1).values(next_offset=0))
+        elif failure == "lag":
+            await session.execute(consumer_offsets.update().where(consumer_offsets.c.partition == 1).values(next_offset=0))
+    if failure == "retention":
+        from confluent_kafka import TopicPartition
+        from confluent_kafka.admin import AdminClient
+        admin = AdminClient(config)
+        admin.delete_records([TopicPartition(topic, 1, 1)])[TopicPartition(topic, 1)].result(10)
+    if failure == "generation":
+        # Real offsets are from the current group generation, but the broker
+        # observation belongs to another generation and must not bind to them.
+        from dataclasses import replace
+        original = offsets.snapshot
+        offsets.snapshot = lambda topics: [replace(part, generation="other") for part in original(topics)]
+    result = await Collector(factory, offsets, group="bound-group", generation="current",
+        checkpoint_generation="checkpoint", topics=[topic], timeout_s=3).collect()
+    assert result.analytics[topic].reason == reason
+    assert result.analytics[topic].value == (1 if failure == "lag" else None)
+    output = render(result, now=result.observed_at)
+    assert 'pipeline_analytics_binding{group_name="bound-group",cluster_generation="current"} 1' in output
+
+
+@pytest.mark.asyncio
+async def test_collector_preserves_actual_broker_time_instead_of_refreshing_cached_probe(ingestion_db):
+    from app.collector.kafka import BrokerPartition
+    from app.collector.main import Collector
+    from app.ingestion.consumer import Ingestor
+    factory, _ = ingestion_db
+    now = datetime.now(timezone.utc)
+    observed = now - timedelta(seconds=60)
+    class CachedBroker:
+        timeout_s = .1
+        def snapshot(self, topics):
+            return [BrokerPartition("raw", 0, "current", "identity", 0, 0, observed)]
+    ingest = Ingestor(factory, group="g", generation="current", topic_kinds={"raw": "raw"})
+    owned = await ingest.assign("raw", 0, 0, 0, topic_id="identity")
+    await ingest.leases.release(owned.token)
+    result = await Collector(factory, CachedBroker(), group="g", generation="current",
+        checkpoint_generation="checkpoint", topics=["raw"]).collect(now=now)
+    assert result.evidence_times["analytics"] == now
+    assert result.evidence_times["kafka"] == observed
+    assert result.analytics["raw"].value is None

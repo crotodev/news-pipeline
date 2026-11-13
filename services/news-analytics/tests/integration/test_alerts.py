@@ -420,7 +420,7 @@ async def test_spark_backlog_and_analytics_lag_require_fresh_distinct_current_ev
 
 
 @pytest.mark.asyncio
-async def test_analytics_alert_captures_exact_query_model_grain_and_coverage(auth_env):
+async def test_analytics_alert_captures_exact_query_model_grain_and_coverage(auth_env, monkeypatch):
     from app.alerts import evaluator
     from app.domain.normalization import Transport
     from app.ingestion.projector import Projector
@@ -433,6 +433,14 @@ async def test_analytics_alert_captures_exact_query_model_grain_and_coverage(aut
     settings = app.state.settings
     now = datetime.now(UTC)
     delivery_at = now - timedelta(seconds=10)
+    async def metrics(url, name, **window):
+        from app.schemas.operations import MetricObservation
+        series = analytics_snapshot(settings, window["now"], now)
+        for point in series:
+            if point.labels.get("stage") == "kafka":
+                point.value = (now - timedelta(seconds=2)).timestamp()
+        return MetricObservation(state="ok", series=series)
+    monkeypatch.setattr(evaluator, "read_metrics", metrics)
     spec = RuleWrite.model_validate({**RULE, "signal": {"kind": "analytics", "metric": "count",
         "filters": {"grain": "receipt", "model_version_ids": ["sentiment-1"]}}})
     async with factory() as session, session.begin():
@@ -450,10 +458,148 @@ async def test_analytics_alert_captures_exact_query_model_grain_and_coverage(aut
     assert observed.query.filters.model_version_ids == ["sentiment-1"]
     assert (observed.value, observed.sample_count, observed.eligible_count) == (1, 1, 1)
     assert "sentiment-1" in observed.selected_model_versions
-    assert observed.query.filters.from_ == now - timedelta(seconds=spec.window_seconds)
-    assert observed.query.filters.to == now
+    assert observed.query.filters.from_ == now - timedelta(seconds=spec.window_seconds + 2)
+    assert observed.query.filters.to == now - timedelta(seconds=2)
+    assert observed.window_to == observed.query.filters.to
     async with factory() as session, session.begin():
         await session.execute(consumer_coverage.update().where(consumer_coverage.c.topic == settings.enriched_topic)
                               .values(status="gapped"))
     missing = await evaluator.observe(settings, factory, spec, now=now)
     assert missing.coverage == "incomplete" and missing.value is None and missing.reason == "coverage_incomplete"
+
+
+def analytics_snapshot(settings, stamp, observed, *, lag=0, binding=None):
+    return metric_snapshot(stamp, observed,
+        ("pipeline_analytics_binding", 1, binding or {
+            "group_name": settings.consumer_group, "cluster_generation": settings.cluster_generation}),
+        ("pipeline_evidence_timestamp_seconds", observed.timestamp(), {"stage": "analytics"}),
+        ("pipeline_evidence_timestamp_seconds", observed.timestamp(), {"stage": "kafka"}),
+        ("pipeline_analytics_lag", 0, {"topic": settings.raw_topic}),
+        ("pipeline_analytics_lag", lag, {"topic": settings.enriched_topic}))
+
+
+@pytest.mark.asyncio
+async def test_shrinking_nonempty_analytics_cohort_never_fires_or_recovers_without_current_coverage(auth_env, monkeypatch):
+    import json
+    from app.alerts import evaluator
+    from app.domain.normalization import Transport
+    from app.ingestion.projector import Projector
+    from app.models.articles import consumer_coverage
+    from app.schemas.alerts import RuleWrite
+    from app.schemas.operations import MetricObservation
+    from test_article_projection import article
+
+    app, _, factory = auth_env
+    settings = app.state.settings
+    now = datetime.now(UTC) - timedelta(seconds=1)
+    end = now
+    lag = 0
+    async def metrics(url, name, **window):
+        assert name == "alert_analytics_coverage"
+        return MetricObservation(state="ok", series=analytics_snapshot(settings, window["now"], end - timedelta(seconds=2), lag=lag))
+    monkeypatch.setattr(evaluator, "read_metrics", metrics)
+    async with factory() as session, session.begin():
+        for offset, age in enumerate((50, 40, 10)):
+            await Projector(session).project(json.dumps(article("raw-valid.json")).encode(),
+                Transport(settings.raw_topic, settings.cluster_generation, 0, offset), kind="raw",
+                received_at=now - timedelta(seconds=age))
+        for topic in (settings.raw_topic, settings.enriched_topic):
+            await session.execute(consumer_coverage.insert().values(group_name=settings.consumer_group,
+                cluster_generation=settings.cluster_generation, topic=topic, partition=0, initial_earliest=0,
+                initial_highwater=3, next_offset=3, complete_through=2, observed_earliest=0,
+                observed_highwater=3, status="complete"))
+    spec = RuleWrite.model_validate({**RULE, "signal": {"kind": "analytics", "metric": "count",
+        "filters": {"grain": "receipt"}}, "direction": "above", "threshold": 2,
+        "recovery_threshold": 1, "window_seconds": 60})
+    first = await evaluator.observe(settings, factory, spec, now=now)
+    firing, action = evaluator.evaluate(None, spec, first, now)
+    assert first.value == 3 and action == "fired"
+    assert first.window_to == now - timedelta(seconds=2)
+    assert first.window_from == first.window_to - timedelta(seconds=60)
+    assert first.query.filters.to == first.window_to
+    # A collector running just BEFORE each 30s tick qualifies both rolling
+    # windows. Its independent completed boundary is recorded exactly.
+
+    # The historical initial-highwater coverage stays complete, while the rolling
+    # cohort loses two old receipts and upstream continues past the stopped cursor.
+    end = now + timedelta(seconds=30)
+    lag = 10
+    partial = await evaluator.observe(settings, factory, spec, now=end)
+    assert partial.eligible_count == 1 and partial.dataset_coverage.status == "complete"
+    assert partial.value is None and partial.reason == "analytics_consumer_lag"
+    held, action = evaluator.evaluate(firing, spec, partial, end)
+    assert held.state == "firing" and action is None
+    below = spec.model_copy(update={"direction": "below", "threshold": 2, "recovery_threshold": 3})
+    held, action = evaluator.evaluate(None, below, partial, end)
+    assert held.state == "no_data" and action is None
+    fired, action = evaluator.evaluate(None, below.model_copy(update={"no_data_policy": "fire"}), partial, end)
+    assert fired.cause == "no_data" and action == "fired"
+
+    lag = 0
+    complete = await evaluator.observe(settings, factory, spec, now=end)
+    recovered, action = evaluator.evaluate(firing, spec, complete, end)
+    assert complete.value == 1 and complete.coverage == "complete" and action == "resolved"
+    assert complete.window_to == end - timedelta(seconds=2)
+    assert complete.window_from == complete.window_to - timedelta(seconds=60)
+    assert complete.collector_observed_at > first.collector_observed_at
+    unchanged, unchanged_action = evaluator.evaluate(firing, spec,
+        first.model_copy(update={"value": 1}), end)
+    assert unchanged_action is None and unchanged.evidence.reason == "collector_observation_unchanged"
+    assert firing.evidence.window_to == now - timedelta(seconds=2)
+    assert recovered.state == "normal"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure,reason", [
+    ("missing", "collector_evidence_unavailable"), ("stale", "collector_stale"),
+    ("stale_normalized", "collector_stale"), ("timeout", "prometheus_timeout"),
+    ("raw_missing", "offsets_unavailable"), ("enriched_missing", "offsets_unavailable"),
+    ("group", "analytics_binding_mismatch"), ("generation", "analytics_binding_mismatch"),
+    ("binding_missing", "analytics_binding_mismatch"),
+    ("kafka_missing", "offset_evidence_stale"), ("kafka_stale", "offset_evidence_stale"),
+    ("database_stale", "offset_evidence_stale"),
+    ("retention_gap", "retention_gap"), ("coverage_gap", "coverage_gap"),
+    ("offset_generation_mismatch", "offset_generation_mismatch"),
+    ("topic_identity_unavailable", "topic_identity_unavailable"),
+])
+async def test_analytics_current_coverage_failures_remain_unknown(auth_env, monkeypatch, failure, reason):
+    from app.alerts import evaluator
+    from app.schemas.alerts import RuleWrite
+    from app.schemas.operations import MetricObservation
+    app, _, factory = auth_env
+    settings = app.state.settings
+    now = datetime.now(UTC) - timedelta(seconds=1)
+    async def metrics(url, name, **window):
+        if failure == "timeout":
+            raise TimeoutError
+        if failure == "stale_normalized":
+            return MetricObservation(state="stale", reason="collector_stale",
+                observed_at=now - timedelta(seconds=60))
+        observed = now - timedelta(seconds=60) if failure == "stale" else now
+        series = analytics_snapshot(settings, window["now"], observed)
+        if failure == "missing":
+            series = []
+        elif failure in {"raw_missing", "enriched_missing"}:
+            topic = settings.raw_topic if failure == "raw_missing" else settings.enriched_topic
+            series = [point for point in series if point.labels.get("topic") != topic]
+        elif failure in {"group", "generation"}:
+            binding = next(point for point in series if point.name == "pipeline_analytics_binding")
+            binding.labels["group_name" if failure == "group" else "cluster_generation"] = "other"
+        elif failure == "binding_missing":
+            series = [point for point in series if point.name != "pipeline_analytics_binding"]
+        elif failure in {"kafka_missing", "kafka_stale", "database_stale"}:
+            stage = "analytics" if failure == "database_stale" else "kafka"
+            series = [point for point in series if not (failure == "kafka_missing" and point.labels.get("stage") == stage)]
+            for point in series:
+                if point.labels.get("stage") == stage:
+                    point.value = (now - timedelta(seconds=60)).timestamp()
+        else:
+            series += metric_snapshot(window["now"], observed,
+                ("pipeline_offset_unavailable", 1, {"stage": "analytics", "topic": settings.raw_topic, "reason": failure}))[2:]
+        return MetricObservation(state="ok", series=series)
+    monkeypatch.setattr(evaluator, "read_metrics", metrics)
+    spec = RuleWrite.model_validate({**RULE, "signal": {"kind": "analytics", "metric": "count"}})
+    evidence = await evaluator.observe(settings, factory, spec, now=now)
+    assert evidence.value is None and evidence.coverage == "unknown" and evidence.reason == reason
+    if failure == "stale_normalized":
+        assert evidence.collector_observed_at == now - timedelta(seconds=60)

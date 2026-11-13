@@ -6,7 +6,7 @@ import httpx
 from app.collector.exporter import REASONS
 from app.schemas.operations import MetricObservation, MetricPoint
 
-METRICS = ("pipeline_collector_fresh", "pipeline_collector_observed_timestamp_seconds", "pipeline_spark_backlog", "pipeline_analytics_lag", "pipeline_offset_unavailable", "pipeline_state", "pipeline_evidence_timestamp_seconds", "pipeline_probe_latency_ms", "pipeline_model_loaded", "pipeline_storage_bytes")
+METRICS = ("pipeline_analytics_binding", "pipeline_collector_fresh", "pipeline_collector_observed_timestamp_seconds", "pipeline_spark_backlog", "pipeline_analytics_lag", "pipeline_offset_unavailable", "pipeline_state", "pipeline_evidence_timestamp_seconds", "pipeline_probe_latency_ms", "pipeline_model_loaded", "pipeline_storage_bytes")
 CONTROL_NAMES = {"pipeline_collector_fresh", "pipeline_collector_observed_timestamp_seconds"}
 CONTROLS = "pipeline_collector_fresh or pipeline_collector_observed_timestamp_seconds"
 CATALOG = {
@@ -16,6 +16,7 @@ CATALOG = {
     "model_latency": '(pipeline_probe_latency_ms{service="model_api"} or '+CONTROLS+')',
 }
 ALERT_QUERIES = {
+    "alert_analytics_coverage": 'pipeline_analytics_binding or pipeline_analytics_lag or pipeline_offset_unavailable{stage="analytics"} or pipeline_evidence_timestamp_seconds{stage=~"analytics|kafka"}',
     "alert_spark_backlog": 'pipeline_spark_backlog or pipeline_offset_unavailable{stage="spark"} or pipeline_evidence_timestamp_seconds{stage="spark"}',
     "alert_analytics_lag": 'pipeline_analytics_lag or pipeline_offset_unavailable{stage="analytics"} or pipeline_evidence_timestamp_seconds{stage="analytics"}',
     "alert_source_freshness": 'pipeline_analytics_lag or pipeline_offset_unavailable{stage="analytics"} or pipeline_state{component="database"}',
@@ -25,7 +26,7 @@ ALERT_QUERIES = {
 CATALOG.update({name: f"({query} or {CONTROLS})" for name, query in ALERT_QUERIES.items()})
 TARGETS = {"spark_backlog": "pipeline_spark_backlog", "analytics_lag": "pipeline_analytics_lag", "model_latency": "pipeline_probe_latency_ms"}
 STAGES = {"spark_backlog": "spark", "analytics_lag": "analytics"}
-LABELS = {"topic", "stage", "reason", "component", "state", "kind", "storage", "service"}
+LABELS = {"group_name", "cluster_generation", "topic", "stage", "reason", "component", "state", "kind", "storage", "service"}
 ROUNDING_S = .002  # Prometheus rounds instant evaluation timestamps to milliseconds.
 
 
@@ -107,7 +108,7 @@ async def read_metrics(url, name, *, start=None, end=None, step=30, now=None, cl
             metric_name = metric.get("__name__", "")
             if metric_name not in METRICS:
                 continue
-            labels = {key: str(value)[:128] for key, value in metric.items() if key in LABELS}
+            labels = {key: str(value)[:255 if key == "group_name" else 128] for key, value in metric.items() if key in LABELS}
             if "reason" in labels and labels["reason"] not in REASONS:
                 labels["reason"] = "unknown"
             for timestamp, value in result.get("values", [result["value"]] if "value" in result else []):

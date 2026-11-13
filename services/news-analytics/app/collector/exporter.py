@@ -22,6 +22,7 @@ class Snapshot:
     storage: dict[str,int]=field(default_factory=dict)
     latency: dict[str,float]=field(default_factory=dict)
     evidence_times: dict[str,datetime]=field(default_factory=dict)
+    analytics_binding: tuple[str,str] | None = None
 
 
 def render(snapshot, *, now=None, freshness_s=30):
@@ -38,6 +39,9 @@ def render(snapshot, *, now=None, freshness_s=30):
     if snapshot:
         sample("pipeline_collector_observed_timestamp_seconds",snapshot.observed_at.timestamp())
     if fresh:
+        if snapshot.analytics_binding:
+            group, generation = snapshot.analytics_binding
+            sample("pipeline_analytics_binding", 1, group_name=group, cluster_generation=generation)
         for stage,values in (("spark",snapshot.spark),("analytics",snapshot.analytics)):
             for topic,value in values.items():
                 sample("pipeline_"+("spark_backlog" if stage=="spark" else "analytics_lag"),value.value,topic=topic)

@@ -102,7 +102,9 @@ class Collector:
             states.update({"source:"+source:"unknown" for source in self.sources})
             states["streamer"]="unknown"
         if broker.value is not None:
-            times["kafka"]=now
+            # Preserve the oldest actual broker observation, including a probe
+            # that completed only after an earlier collection timed out.
+            times["kafka"]=min([now, *(part.observed_at for part in broker.value)])
         if db.value is not None and broker.value is not None:
             by_offset={(row["topic"],row["partition"]):row for row in rows}
             payload=progress["payload"] if progress else {}
@@ -127,7 +129,7 @@ class Collector:
                         topic_id=part.topic_id,bound_topic_id=bound.get(topic)))
                     cursor=by_offset.get(coordinate)
                     lag=measured_backlog(earliest=part.earliest,latest=part.latest,
-                        completed_end=cursor["next_offset"] if cursor else None,observed_at=now,now=now,
+                        completed_end=cursor["next_offset"] if cursor else None,observed_at=min(now,part.observed_at),now=now,
                         freshness_s=self.freshness_s,generation=part.generation,expected_generation=self.generation,
                         topic_id=part.topic_id,bound_topic_id=cursor["topic_id"] if cursor else None)
                     if cursor and cursor["coverage_status"]=="gapped" and lag.value is not None:
@@ -164,7 +166,7 @@ class Collector:
             probe=await bounded_probe(storage_result,timeout_s=self.timeout_s)
             states[kind]=probe.state
             if probe.value is not None: storage[kind]=probe.value.free
-        return Snapshot(now,spark,analytics,states,models,storage,latency,times)
+        return Snapshot(now,spark,analytics,states,models,storage,latency,times,(self.group,self.generation))
 
 
 def create_app(settings=None):

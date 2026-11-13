@@ -63,3 +63,20 @@ def test_public_metric_dto_requires_standard_response_metadata():
     with pytest.raises(ValidationError):MetricsView(state="unavailable")
     required={name for name,field in MetricsView.model_fields.items() if field.is_required()}
     assert {"request_id","as_of","observed_at","coverage","warnings"} <= required
+
+
+@pytest.mark.asyncio
+async def test_analytics_coverage_query_retains_bound_offsets_and_independent_times():
+    rows = [sample("pipeline_collector_fresh", 1),
+        sample("pipeline_collector_observed_timestamp_seconds", NOW.timestamp()),
+        sample("pipeline_analytics_binding", 1, group_name="group", cluster_generation="generation"),
+        sample("pipeline_analytics_lag", 0, topic="raw_news"),
+        sample("pipeline_evidence_timestamp_seconds", NOW.timestamp(), stage="kafka"),
+        sample("pipeline_evidence_timestamp_seconds", NOW.timestamp(), stage="analytics")]
+    result = await read(rows, "alert_analytics_coverage")
+    assert result.state == "ok"
+    binding, = [point for point in result.series if point.name == "pipeline_analytics_binding"]
+    assert binding.labels == {"group_name": "group", "cluster_generation": "generation"}
+    assert {point.labels["stage"] for point in result.series if point.name == "pipeline_evidence_timestamp_seconds"} == {"analytics", "kafka"}
+    stale = await read([*rows[:1], sample("pipeline_collector_observed_timestamp_seconds", (NOW-timedelta(seconds=60)).timestamp()), *rows[2:]], "alert_analytics_coverage")
+    assert stale.state == "stale" and all(point.value is None for point in stale.series)

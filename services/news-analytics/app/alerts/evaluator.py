@@ -60,12 +60,48 @@ async def validate_source(session, settings, source):
         raise Problem(422, "alert_source_schedule", "The source expectation is invalid") from None
 
 
+async def analytics_current_coverage(settings, requested_end):
+    """Qualify a completed boundary before opening the aggregate DB snapshot.
+
+    Zero lag is certified by the bounded collector for every broker partition,
+    with durable offsets bound to its configured group, generation and topic IDs.
+    Persisted initial-highwater coverage alone says nothing about current input.
+    """
+    clock = max(requested_end, datetime.now(UTC))
+    try:
+        async with asyncio.timeout(4):
+            result = await read_metrics(settings.prometheus_url, "alert_analytics_coverage", now=clock)
+    except TimeoutError:
+        return requested_end, None, "prometheus_timeout"
+    points = result.series
+    collector = metric_time(points, "pipeline_collector_observed_timestamp_seconds") or result.observed_at
+    if (metric_point(points, "pipeline_collector_fresh") != 1 or collector is None
+            or not -.002 <= (clock - collector).total_seconds() <= min(CADENCE_SECONDS, settings.collector_freshness_seconds)):
+        return requested_end, collector, result.reason or ("collector_stale" if collector else "collector_evidence_unavailable")
+    bindings = [point for point in points if point.name == "pipeline_analytics_binding"]
+    if (len(bindings) != 1 or bindings[0].value != 1
+            or bindings[0].labels.get("group_name") != settings.consumer_group
+            or bindings[0].labels.get("cluster_generation") != settings.cluster_generation):
+        return requested_end, collector, "analytics_binding_mismatch"
+    times = [metric_time(points, "pipeline_evidence_timestamp_seconds", stage=stage) for stage in ("analytics", "kafka")]
+    if any(at is None or not -.002 <= (collector - at).total_seconds() <= settings.collector_freshness_seconds
+           or not -.002 <= (clock - at).total_seconds() <= settings.collector_freshness_seconds for at in times):
+        return requested_end, collector, "offset_evidence_stale"
+    end = min(requested_end, *times)
+    lag, reason = offsets(points, "analytics", (settings.raw_topic, settings.enriched_topic))
+    if reason:
+        return end, collector, reason
+    return end, collector, "analytics_consumer_lag" if lag != 0 else None
+
+
 async def analytics_evidence(settings, dataset_factory, spec, now, start):
+    end, collector, current_reason = await analytics_current_coverage(settings, now)
+    start = end - timedelta(seconds=spec.window_seconds)
     signal = spec.signal
-    query = signal.query(signal.filters.model_copy(update={"from_": start, "to": now}))
+    query = signal.query(signal.filters.model_copy(update={"from_": start, "to": end}))
     definition = next(metric for metric in analytics_metrics() if metric["id"] == signal.metric)
     context = dict(definition=definition["denominator"], unit=definition["unit"],
-                   window_from=start, window_to=now, query=query)
+                   window_from=start, window_to=end, query=query, collector_observed_at=collector)
     async with dataset_factory() as session:
         try:
             result = await query_analytics(session, query, settings)
@@ -82,10 +118,14 @@ async def analytics_evidence(settings, dataset_factory, spec, now, start):
     if (not period["coverage"]["truncated"] and {row["topic"] for row in relevant} == topics
             and all(row["status"] == "complete" for row in relevant)):
         coverage = "complete"
+    if current_reason:
+        coverage = "unknown"
     eligible = period["eligible_count"]
     value = period["points"][0]["value"] if coverage == "complete" else None
-    reason = ("coverage_" + coverage if coverage != "complete" else "insufficient_samples"
-              if value is None or eligible < spec.minimum_samples else None)
+    reason = current_reason
+    if reason is None:
+        reason = ("coverage_" + coverage if coverage != "complete" else "insufficient_samples"
+                  if value is None or eligible < spec.minimum_samples else None)
     return Evidence(**context, coverage=coverage, reason=reason, value=value, sample_count=period["sample_count"],
                     eligible_count=eligible, observed_at=result["observed_at"], watermark=result["watermark"],
                     selected_model_versions=result["selected_model_versions"], dataset_coverage=period["coverage"])
