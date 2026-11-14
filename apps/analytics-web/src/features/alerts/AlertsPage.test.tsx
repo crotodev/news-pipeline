@@ -1,5 +1,12 @@
-import { screen, fireEvent, waitFor, within } from "@testing-library/react";
-import { describe, it, expect } from "vitest";
+import {
+  act,
+  cleanup,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
 import { mountOperations } from "../operations/testFixtures";
 import { AlertsPage } from "./AlertsPage";
 import { OverviewPage } from "../overview/OverviewPage";
@@ -593,4 +600,186 @@ it("preserves the signed incident page after acknowledgement and shows its refre
   expect(
     calls.mock.calls.filter(([url]) => String(url).endsWith("/incidents")),
   ).toHaveLength(1);
+});
+
+it.each(["acknowledge", "note", "create silence", "revoke silence"])(
+  "preserves nested signed pages after %s until explicit refresh",
+  async (mutation) => {
+    let changed = false;
+    const calls = mount(
+      true,
+      (url, opts) => {
+        if (
+          url.endsWith("/ack") ||
+          url.endsWith("/notes") ||
+          (url.endsWith("/silences") && opts?.method === "POST") ||
+          opts?.method === "DELETE"
+        ) {
+          changed = true;
+          return Response.json({ item: { id: "mutation" } });
+        }
+        const endpoint = new URL(url, "http://localhost");
+        const kind = endpoint.pathname.endsWith("/events")
+          ? "timeline"
+          : endpoint.pathname.endsWith("/deliveries")
+            ? "deliveries"
+            : endpoint.pathname.endsWith("/silences")
+              ? "silences"
+              : null;
+        if (!kind) return;
+        const later = endpoint.searchParams.has("cursor");
+        return Response.json({
+          items:
+            kind === "silences"
+              ? [
+                  {
+                    id: "active-silence",
+                    reason: "Scheduled maintenance",
+                    ends_at: "2099-01-01T00:00:00Z",
+                    revoked_at: null,
+                  },
+                ]
+              : [],
+          next_cursor: later ? null : "signed-" + kind,
+          refresh_required: later && changed,
+          warnings: [],
+        });
+      },
+      "/alerts?incident=" + incident.id,
+    );
+    for (const label of ["timeline", "deliveries", "silences"]) {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Next " + label }),
+      );
+      await waitFor(() => {
+        const pages = screen.getByRole("navigation", {
+          name: label + " pages",
+        });
+        expect(within(pages).getByText("Page 2")).toBeInTheDocument();
+        expect(
+          within(pages).getByRole("button", { name: "Refresh " + label }),
+        ).toBeEnabled();
+      });
+    }
+    const firstPageReads = () =>
+      calls.mock.calls.filter(([url, opts]) => {
+        const endpoint = new URL(String(url), "http://localhost");
+        return (
+          !opts?.method &&
+          !endpoint.searchParams.has("cursor") &&
+          /\/(events|deliveries|silences)$/.test(endpoint.pathname)
+        );
+      }).length;
+    const before = firstPageReads();
+    if (mutation === "note") {
+      fireEvent.change(screen.getByLabelText("Incident note"), {
+        target: { value: "Investigating page 2" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+    } else if (mutation === "create silence") {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Silence notifications" }),
+      );
+      fireEvent.change(screen.getByLabelText("Silence reason"), {
+        target: { value: "Maintenance" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Create silence" }));
+    } else {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name:
+            mutation === "acknowledge"
+              ? "Acknowledge incident"
+              : "Revoke silence",
+        }),
+      );
+    }
+    const affected = mutation.includes("silence")
+      ? ["timeline", "deliveries", "silences"]
+      : ["timeline", "deliveries"];
+    for (const label of affected) {
+      const pages = screen.getByRole("navigation", { name: label + " pages" });
+      expect(await within(pages).findByRole("status")).toHaveTextContent(
+        "Results changed while paging",
+      );
+      expect(within(pages).getByText("Page 2")).toBeInTheDocument();
+      expect(
+        within(pages).getByRole("button", { name: "Next " + label }),
+      ).toBeDisabled();
+    }
+    expect(firstPageReads()).toBe(before);
+    for (const label of affected) {
+      const pages = screen.getByRole("navigation", { name: label + " pages" });
+      fireEvent.click(
+        within(pages).getByRole("button", { name: "Refresh " + label }),
+      );
+      await waitFor(() => {
+        expect(within(pages).getByText("Page 1")).toBeInTheDocument();
+        expect(within(pages).queryByRole("status")).not.toBeInTheDocument();
+        expect(
+          within(pages).getByRole("button", { name: "Next " + label }),
+        ).toBeEnabled();
+      });
+    }
+    expect(firstPageReads()).toBeGreaterThan(before);
+  },
+);
+
+it("expires the main silence status and history together without refetch and cleans up its clock", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-14T10:00:00Z"));
+  const endsAt = "2026-11-14T10:00:02Z";
+  const timersBefore = vi.getTimerCount();
+  try {
+    const calls = mount(
+      true,
+      (url) => {
+        if (url.endsWith("/incidents/" + incident.id))
+          return Response.json({
+            item: { ...incident, active_silence_until: endsAt },
+          });
+        if (url.includes("/silences?"))
+          return Response.json({
+            items: [
+              {
+                id: "expiring",
+                reason: "Short maintenance",
+                ends_at: endsAt,
+                revoked_at: null,
+              },
+            ],
+            next_cursor: null,
+            refresh_required: false,
+            warnings: [],
+          });
+      },
+      "/alerts?incident=" + incident.id,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(screen.getByText("Active silence")).toBeInTheDocument();
+    expect(
+      screen.getByText("Notifications silenced until " + endsAt),
+    ).toBeInTheDocument();
+    const reads = calls.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(screen.getByText("Expired silence")).toBeInTheDocument();
+    expect(screen.getByText("No active silence")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Notifications silenced until/),
+    ).not.toBeInTheDocument();
+    expect(calls.mock.calls.length).toBe(reads);
+    cleanup();
+    // Drain query-cache garbage collection; an uncleaned interval would survive.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300001);
+    });
+    expect(vi.getTimerCount()).toBe(timersBefore);
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
 });

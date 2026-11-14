@@ -34,6 +34,7 @@ export function IncidentDetail({
   const deliveries = useReportPage("alert-deliveries:" + id, (cursor, signal) =>
     client.deliveries(id, cursor, signal),
   );
+  const [now, setNow] = useState(Date.now);
   const [note, setNote] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -43,18 +44,32 @@ export function IncidentDetail({
   useEffect(() => {
     mounted.current = true;
     heading.current?.focus();
+    const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => {
       mounted.current = false;
+      clearInterval(timer);
     };
   }, []);
-  async function refresh() {
+  async function refreshDetails() {
     await Promise.all([
       query.refetch(),
-      events.navigation.refresh(),
-      deliveries.navigation.refresh(),
       cache.invalidateQueries({ queryKey: ["alert-incidents"] }),
       cache.invalidateQueries({ queryKey: ["alert-rules"] }),
       rule.refetch(),
+    ]);
+  }
+  async function invalidateAfterMutation() {
+    await Promise.all([
+      refreshDetails(),
+      cache.invalidateQueries({ queryKey: ["alert-events:" + id] }),
+      cache.invalidateQueries({ queryKey: ["alert-deliveries:" + id] }),
+    ]);
+  }
+  async function refresh() {
+    await Promise.all([
+      refreshDetails(),
+      events.navigation.refresh(),
+      deliveries.navigation.refresh(),
     ]);
   }
   async function action(work: () => Promise<unknown>, clearNote = false) {
@@ -64,7 +79,7 @@ export function IncidentDetail({
       await work();
       if (mounted.current) {
         if (clearNote) setNote("");
-        await refresh();
+        await invalidateAfterMutation();
       }
     } catch (e) {
       if (mounted.current) setError((e as Error).message);
@@ -101,7 +116,7 @@ export function IncidentDetail({
               </p>
               <p>
                 {item.active_silence_until &&
-                Date.parse(item.active_silence_until) > Date.now()
+                Date.parse(item.active_silence_until) > now
                   ? `Notifications silenced until ${item.active_silence_until}`
                   : "No active silence"}
               </p>
@@ -264,7 +279,8 @@ export function IncidentDetail({
               key={item.rule_id}
               ruleId={item.rule_id}
               allowed={allowed}
-              onChanged={refresh}
+              now={now}
+              onChanged={invalidateAfterMutation}
             />
             <section>
               <h3>Notification delivery</h3>
@@ -298,10 +314,9 @@ export function IncidentDetail({
               <SilenceDialog
                 ruleId={item.rule_id}
                 onSaved={async () => {
-                  await refresh();
+                  await invalidateAfterMutation();
                   await cache.invalidateQueries({
                     queryKey: ["alert-silences:" + item.rule_id],
-                    refetchType: "all",
                   });
                 }}
                 onClose={() => setSilencing(false)}
@@ -316,10 +331,12 @@ export function IncidentDetail({
 function Silences({
   ruleId,
   allowed,
+  now,
   onChanged,
 }: {
   ruleId: string;
   allowed: boolean;
+  now: number;
   onChanged: () => Promise<unknown>;
 }) {
   const { api } = useSession(),
@@ -327,13 +344,9 @@ function Silences({
     silences = useReportPage("alert-silences:" + ruleId, (cursor, signal) =>
       client.silences(ruleId, cursor, signal),
     );
+  const cache = useQueryClient();
   const [error, setError] = useState(""),
-    [busy, setBusy] = useState(false),
-    [, setClock] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => setClock((x) => x + 1), 1000);
-    return () => clearInterval(timer);
-  }, []);
+    [busy, setBusy] = useState(false);
   return (
     <section>
       <h3>Silence history</h3>
@@ -343,8 +356,7 @@ function Silences({
             {!silences.data.items.length && <p>No silence history.</p>}
             <ul>
               {silences.data.items.map((s) => {
-                const active =
-                  !s.revoked_at && Date.parse(s.ends_at) > Date.now();
+                const active = !s.revoked_at && Date.parse(s.ends_at) > now;
                 return (
                   <li key={s.id}>
                     <strong>
@@ -365,7 +377,9 @@ function Silences({
                           setError("");
                           try {
                             await client.revoke(s.id);
-                            await silences.navigation.refresh();
+                            await cache.invalidateQueries({
+                              queryKey: ["alert-silences:" + ruleId],
+                            });
                             await onChanged();
                           } catch (e) {
                             setError((e as Error).message);
