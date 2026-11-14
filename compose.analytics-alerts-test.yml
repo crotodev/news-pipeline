@@ -1,0 +1,16 @@
+# Isolated Task24 runtime; combine with analytics-test and operations-test compose files.
+services:
+  tests:
+    image: analytics-test-task23-tests:latest
+    environment:
+      ANALYTICS_ALERT_DESTINATIONS: '{}'
+      ANALYTICS_LIVE_PROMETHEUS: '1'
+    volumes:
+      - ./apps/analytics-web/tests/e2e/serve_alerts_api.py:/workspace/services/news-analytics/serve_alerts_api.py:ro
+      - ./services/news-analytics/tests:/workspace/services/news-analytics/tests:ro
+    command: [python, serve_alerts_api.py]
+  analytics-collector:
+    image: analytics-test-task23-tests:latest
+    environment:
+      ANALYTICS_CLUSTER_GENERATION: integration-1
+      ANALYTICS_CHECKPOINT_GENERATION: integration-1

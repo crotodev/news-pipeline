@@ -1,3 +1,4 @@
+import { IncidentLink } from "../alerts/IncidentLink";
 import { Link } from "react-router-dom";
 import { DataState } from "../../components/DataState";
 import { useOperations } from "../operations/useOperations";
@@ -33,11 +34,15 @@ export function OverviewPage() {
                 </div>
                 <Link to={"/events?" + ops.params}>Inspect events ↗</Link>
               </div>
-              <DataState
-                state="unavailable"
-                observedAt={null}
-                detail="Incident capability is unavailable. Stored operational failures are shown below; incident evaluation is not yet enabled."
-              />
+              {data.incidents_available ? (
+                <IncidentLink context="pipeline" />
+              ) : (
+                <DataState
+                  state="unavailable"
+                  observedAt={null}
+                  detail="Incident capability is unavailable. Stored operational failures are shown below; incident evaluation is not yet enabled."
+                />
+              )}
               {data.failures.length ? (
                 <EventsTable
                   items={data.failures}

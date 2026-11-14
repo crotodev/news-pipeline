@@ -1,3 +1,4 @@
+import { IncidentLink } from "../alerts/IncidentLink";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -36,6 +37,7 @@ export function ModelsPage() {
   const data = query.data;
   return (
     <section className="models-page">
+      <IncidentLink context="model" />
       <div className="page-heading">
         <div>
           <p className="eyebrow">EVIDENCE / MODELS</p>

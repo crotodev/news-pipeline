@@ -12,7 +12,9 @@ import { DashboardsPage } from "../features/dashboards/DashboardsPage";
 import { QualityPage } from "../features/quality/QualityPage";
 import { ModelsPage } from "../features/models/ModelsPage";
 import { ReportsPage } from "../features/reports/ReportsPage";
+import { AlertsPage } from "../features/alerts/AlertsPage";
 const operationsPages = {
+  alerts: <AlertsPage />,
   reports: <ReportsPage />,
   models: <ModelsPage />,
   quality: <QualityPage />,

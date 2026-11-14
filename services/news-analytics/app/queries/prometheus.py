@@ -8,22 +8,32 @@ from app.schemas.operations import MetricObservation, MetricPoint
 
 METRICS = ("pipeline_analytics_binding", "pipeline_collector_fresh", "pipeline_collector_observed_timestamp_seconds", "pipeline_spark_backlog", "pipeline_analytics_lag", "pipeline_offset_unavailable", "pipeline_state", "pipeline_evidence_timestamp_seconds", "pipeline_probe_latency_ms", "pipeline_model_loaded", "pipeline_storage_bytes")
 CONTROL_NAMES = {"pipeline_collector_fresh", "pipeline_collector_observed_timestamp_seconds"}
-CONTROLS = "pipeline_collector_fresh or pipeline_collector_observed_timestamp_seconds"
+# Vector `or` normally ignores metric names. Controls intentionally share labels,
+# so a bare union silently discards the observation clock. Fixed catalog unions
+# preserve metric identity and every supported selector label, plus scrape target.
+_UNION = " or on(__name__,group_name,cluster_generation,topic,stage,reason,component,state,kind,storage,service,instance,job) "
+
+
+def _union(*selectors):
+    return "(" + _UNION.join(selectors) + ")"
+
+
+CONTROLS = '{__name__=~"pipeline_collector_fresh|pipeline_collector_observed_timestamp_seconds"}'
 CATALOG = {
     "pipeline_status": '{__name__=~"'+"|".join(METRICS)+'"}',
-    "spark_backlog": '(pipeline_spark_backlog or pipeline_offset_unavailable{stage="spark"} or '+CONTROLS+')',
-    "analytics_lag": '(pipeline_analytics_lag or pipeline_offset_unavailable{stage="analytics"} or '+CONTROLS+')',
-    "model_latency": '(pipeline_probe_latency_ms{service="model_api"} or '+CONTROLS+')',
+    "spark_backlog": _union('pipeline_spark_backlog', 'pipeline_offset_unavailable{stage="spark"}', CONTROLS),
+    "analytics_lag": _union('pipeline_analytics_lag', 'pipeline_offset_unavailable{stage="analytics"}', CONTROLS),
+    "model_latency": _union('pipeline_probe_latency_ms{service="model_api"}', CONTROLS),
 }
 ALERT_QUERIES = {
-    "alert_analytics_coverage": 'pipeline_analytics_binding or pipeline_analytics_lag or pipeline_offset_unavailable{stage="analytics"} or pipeline_evidence_timestamp_seconds{stage=~"analytics|kafka"}',
-    "alert_spark_backlog": 'pipeline_spark_backlog or pipeline_offset_unavailable{stage="spark"} or pipeline_evidence_timestamp_seconds{stage="spark"}',
-    "alert_analytics_lag": 'pipeline_analytics_lag or pipeline_offset_unavailable{stage="analytics"} or pipeline_evidence_timestamp_seconds{stage="analytics"}',
-    "alert_source_freshness": 'pipeline_analytics_lag or pipeline_offset_unavailable{stage="analytics"} or pipeline_state{component="database"}',
+    "alert_analytics_coverage": _union('pipeline_analytics_binding', 'pipeline_analytics_lag', 'pipeline_offset_unavailable{stage="analytics"}', 'pipeline_evidence_timestamp_seconds{stage=~"analytics|kafka"}'),
+    "alert_spark_backlog": _union('pipeline_spark_backlog', 'pipeline_offset_unavailable{stage="spark"}', 'pipeline_evidence_timestamp_seconds{stage="spark"}'),
+    "alert_analytics_lag": _union('pipeline_analytics_lag', 'pipeline_offset_unavailable{stage="analytics"}', 'pipeline_evidence_timestamp_seconds{stage="analytics"}'),
+    "alert_source_freshness": _union('pipeline_analytics_lag', 'pipeline_offset_unavailable{stage="analytics"}', 'pipeline_state{component="database"}'),
     "alert_model_latency": 'pipeline_probe_latency_ms{service="model_api"}',
     "alert_model_availability": 'pipeline_state{component="model_api"}',
 }
-CATALOG.update({name: f"({query} or {CONTROLS})" for name, query in ALERT_QUERIES.items()})
+CATALOG.update({name: _union(query, CONTROLS) for name, query in ALERT_QUERIES.items()})
 TARGETS = {"spark_backlog": "pipeline_spark_backlog", "analytics_lag": "pipeline_analytics_lag", "model_latency": "pipeline_probe_latency_ms"}
 STAGES = {"spark_backlog": "spark", "analytics_lag": "analytics"}
 LABELS = {"group_name", "cluster_generation", "topic", "stage", "reason", "component", "state", "kind", "storage", "service"}

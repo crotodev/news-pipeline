@@ -1,0 +1,243 @@
+.alerts-page {
+  max-width: 1480px;
+}
+.alert-intro {
+  color: var(--muted);
+  max-width: 80ch;
+  line-height: 1.7;
+}
+.alert-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin: 24px 0;
+}
+.alert-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 24px;
+  margin-block: 20px;
+  min-width: 0;
+}
+.alert-section-heading,
+.alert-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+}
+.alert-actions {
+  justify-content: flex-start;
+  margin-block: 18px;
+}
+.alert-panel h2 {
+  margin-top: 0;
+}
+.alert-panel h3 {
+  margin-top: 26px;
+}
+.alert-panel p,
+.alert-panel li {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.alert-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.alerts-page label,
+.alert-silence label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-block: 12px;
+  font-size: 14px;
+}
+.alerts-page input,
+.alerts-page select,
+.alerts-page textarea,
+.alert-silence input,
+.alert-silence textarea {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font: inherit;
+}
+.alerts-page .alert-check {
+  flex-direction: row;
+  align-items: center;
+}
+.alert-check input {
+  width: 18px;
+  min-height: 18px;
+}
+.alert-panel textarea,
+.alert-silence textarea {
+  min-height: 100px;
+  resize: vertical;
+}
+.alert-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.alert-list li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+.alert-list span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.alert-list a {
+  font-weight: 600;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 5px;
+}
+.alert-panel .report-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+  font-size: 12px;
+}
+.report-pagination p {
+  flex-basis: 100%;
+}
+.alert-panel .report-pagination button {
+  font-size: 12px;
+}
+.alert-value {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 25px;
+  color: var(--accent);
+}
+.alert-evidence {
+  border-left: 3px solid var(--accent);
+  padding-left: 18px;
+  margin-block: 20px;
+}
+.alert-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.alert-facts dt {
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.alert-facts dd {
+  margin: 6px 0 0;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.alert-status-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.alert-status-grid p {
+  background: var(--accent-soft);
+  padding: 14px;
+  border-top: 2px solid var(--accent);
+}
+.alert-panel pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.alert-note {
+  white-space: pre-wrap;
+}
+.alert-timeline {
+  padding-left: 24px;
+}
+.alert-timeline li {
+  border-left: 1px solid var(--line);
+  padding: 8px 18px;
+}
+.alert-timeline time,
+.alert-timeline span {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.alert-silence {
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 28px;
+  max-width: 560px;
+  width: calc(100% - 32px);
+}
+.alert-silence::backdrop {
+  background: #10201ac0;
+}
+.alert-catalog-refresh {
+  font-size: 12px;
+}
+@media (max-width: 1000px) {
+  .alert-form-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .alert-columns {
+    gap: 14px;
+  }
+  .alert-panel {
+    padding: 18px;
+  }
+}
+@media (max-width: 700px) {
+  .alert-columns,
+  .alert-form-grid,
+  .alert-facts,
+  .alert-status-grid {
+    grid-template-columns: 1fr;
+  }
+  .alert-columns {
+    gap: 0;
+  }
+  .alert-panel {
+    padding: 16px;
+  }
+  .alert-value {
+    font-size: 20px;
+  }
+  .alert-actions button {
+    flex: 1 1 150px;
+  }
+  .alert-section-heading {
+    align-items: flex-start;
+  }
+}
+.alert-rule-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.alert-rule-fields > legend {
+  font-family: "IBM Plex Mono", monospace;
+  color: var(--muted);
+  font-size: 12px;
+  margin-block: 12px;
+}
+.alert-page-stamp {
+  color: var(--muted);
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 11px;
+}

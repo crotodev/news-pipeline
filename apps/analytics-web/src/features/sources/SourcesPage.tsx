@@ -1,3 +1,4 @@
+import { IncidentLink } from "../alerts/IncidentLink";
 import { useState } from "react";
 import { DataState } from "../../components/DataState";
 import { useOperations } from "../operations/useOperations";
@@ -16,6 +17,7 @@ export function SourcesPage() {
     [selected, setSelected] = useState<string | null>(null);
   return (
     <section className="ops-page">
+      <IncidentLink context="source" />
       <LiveHeader
         title="Sources"
         paused={ops.paused}
