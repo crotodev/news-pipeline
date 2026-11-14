@@ -164,7 +164,7 @@ async def list_schedules(request: Request, actor=Depends(actor_dependency), limi
     statement = select(*(column for column in schedules.c if column.key != 'spec'),
                        reports.c.title.label('report_title')).select_from(schedules.outerjoin(reports,
                            (reports.c.id == schedules.c.report_id) & (reports.c.owner_id == schedules.c.owner_id)))
-    page = await owned_page(request, actor, statement, schedules, {'kind': 'report_schedules'}, limit, cursor)
+    page = await owned_page(request, actor, statement.where(schedules.c.job_type==JobKind.REPORT), schedules, {'kind': 'report_schedules'}, limit, cursor)
     return {**page, 'policy': POLICY}
 
 
@@ -194,7 +194,7 @@ async def pause_schedule(id: str, spec: PauseRequest, request: Request, actor=De
     async with request.app.state.session_factory() as session, session.begin():
         row = (await session.execute(select(schedules).where(
             schedules.c.id == id, schedules.c.owner_id == actor.id).with_for_update())).mappings().one_or_none()
-        if row is None:
+        if row is None or row['job_type'] != JobKind.REPORT:
             raise Problem(404, 'resource_not_found', 'Resource not found')
         now = datetime.now(timezone.utc)
         values = {'paused': spec.paused, 'updated_at': now}

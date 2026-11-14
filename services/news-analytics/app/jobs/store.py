@@ -160,7 +160,7 @@ class JobStore:
                 request_id=request_id,reason='operator_retry')
             return public(row)
 
-    async def claim(self, owner: str, *, lease_seconds: float=30) -> Lease | None:
+    async def claim(self, owner: str, *, lease_seconds: float=30, kinds=None, crawl_spiders=None) -> Lease | None:
         self._validate_lease(owner,lease_seconds)
         async with self.factory() as session, session.begin():
             expired = (await session.execute(select(*JOB_FIELDS).where(jobs.c.state=='running',
@@ -181,8 +181,47 @@ class JobStore:
                     job_attempts.c.attempt==old['epoch'],job_attempts.c.outcome=='running').values(
                     outcome='cancelled' if state=='cancelled' else 'interrupted',finished_at=func.clock_timestamp()))
                 await record_job_audit(session,row=recovered,action='recover',request_id=old['request_id'],reason='lease_expired')
-            row = (await session.execute(select(*JOB_FIELDS).where(jobs.c.state=='queued',jobs.c.cancel_requested.is_(False))
-                .order_by(jobs.c.created_at,jobs.c.id).limit(1).with_for_update(skip_locked=True))).mappings().one_or_none()
+            # Analytics workers never dispatch crawls. The scoped HTTP adapter
+            # alone asks for crawl claims, using the same durable state machine.
+            eligible=[jobs.c.state=='queued',jobs.c.cancel_requested.is_(False)]
+            eligible.append(jobs.c.kind.in_(kinds) if kinds is not None else jobs.c.kind!=JobKind.CRAWL)
+            if crawl_spiders is not None:
+                eligible.append(jobs.c.payload['spider'].astext.in_(crawl_spiders))
+            if kinds is not None and JobKind.CRAWL in kinds:
+                other=jobs.alias('source_blocker')
+                eligible.append(~select(other.c.id).where(other.c.id!=jobs.c.id,
+                    other.c.kind==JobKind.CRAWL,other.c.payload['spider'].astext==jobs.c.payload['spider'].astext,
+                    other.c.state.in_(('running','interrupted'))).exists())
+            candidates=(await session.execute(select(*JOB_FIELDS).where(*eligible)
+                .order_by(jobs.c.created_at,jobs.c.id).limit(100 if kinds is not None and JobKind.CRAWL in kinds else 1).with_for_update(skip_locked=True))).mappings().all()
+            row=None
+            for candidate in candidates:
+                if candidate['kind']==JobKind.CRAWL:
+                    from app.jobs.crawls import CrawlPayload
+                    from pydantic import ValidationError
+                    try:
+                        payload=CrawlPayload.model_validate(candidate['payload'],strict=True)
+                        user=(await session.execute(select(users).where(users.c.id==candidate['owner_id']))).mappings().one()
+                        if user['disabled'] or user['bootstrap_pending']:
+                            raise Problem(403,'permission_denied','Permission denied')
+                        enforce_permission(Principal(user['id'],user['email'],user['role']),'operate')
+                    except (ValidationError,Problem):
+                        await self._reject_queued_crawl(session,candidate)
+                        continue
+                    # Same source across every owner/schedule. The transaction
+                    # lock closes the two-candidate race; interrupted uncertain
+                    # work blocks automatic launches until acknowledged retry.
+                    locked=await session.scalar(select(func.pg_try_advisory_xact_lock(
+                        func.hashtextextended('managed-crawl:'+payload.spider,25))))
+                    if not locked:
+                        continue
+                    blocked=await session.scalar(select(jobs.c.id).where(jobs.c.id!=candidate['id'],
+                        jobs.c.kind==JobKind.CRAWL,jobs.c.payload['spider'].astext==payload.spider,
+                        jobs.c.state.in_(('running','interrupted'))).limit(1))
+                    if blocked is not None:
+                        continue
+                row=candidate
+                break
             if row is None:
                 return None
             if row['attempts'] > 0 and not self._repeat_allowed(row,await self._attempt_policy(session,row)):
@@ -192,11 +231,22 @@ class JobStore:
             row = (await session.execute(update(jobs).where(jobs.c.id==row['id']).values(state='running',
                 epoch=jobs.c.epoch+1,attempts=jobs.c.attempts+1,lease_owner=owner,
                 lease_expires_at=func.clock_timestamp()+timedelta(seconds=lease_seconds),error_code=None,
+                **({'progress':{},'result':{}} if row['kind']==JobKind.CRAWL else {}),
                 updated_at=func.clock_timestamp()).returning(*JOB_FIELDS))).mappings().one()
             await session.execute(job_attempts.insert().values(job_id=row['id'],attempt=row['epoch'],
                 worker=owner,started_at=func.clock_timestamp(),outcome='running',retry_policy=effective.value))
             await record_job_audit(session,row=row,action='claim',request_id=row['request_id'])
             return Lease(row['id'],owner,row['epoch'],JobKind(row['kind']),row['payload'],effective)
+
+    async def _reject_queued_crawl(self, session, row):
+        # This boundary precedes claim/dispatch and every child effect. A known
+        # prelaunch rejection is not evidence of an uncertain running attempt.
+        rejected=(await session.execute(update(jobs).where(jobs.c.id==row['id'],
+            jobs.c.state=='queued',jobs.c.epoch==row['epoch']).values(state='failed',
+                error_code='crawl_owner_or_spec_invalid',updated_at=func.clock_timestamp())
+            .returning(*JOB_FIELDS))).mappings().one()
+        await record_job_audit(session,row=rejected,action='finish',request_id=row['request_id'],
+            reason='crawl_owner_or_spec_invalid')
 
     async def _attempt_policy(self, session, row):
         return await session.scalar(select(job_attempts.c.retry_policy).where(
@@ -265,6 +315,12 @@ class JobStore:
             # A single UPDATE can evaluate clock_timestamp before blocking on an
             # unchanged reader lock. Acquire the lock before the fresh-time write.
             await session.execute(select(jobs.c.id).where(jobs.c.id==lease.id).with_for_update())
+            if lease.kind==JobKind.CRAWL:
+                user=(await session.execute(select(users).join(jobs,jobs.c.owner_id==users.c.id)
+                    .where(jobs.c.id==lease.id))).mappings().one_or_none()
+                if (user is None or user['disabled'] or user['bootstrap_pending']
+                        or user['role'] not in ('operator','admin')):
+                    return None
             row = (await session.execute(update(jobs).where(*fence(lease)).values(
                 lease_expires_at=func.clock_timestamp()+timedelta(seconds=lease_seconds),
                 updated_at=func.clock_timestamp()).returning(jobs.c.cancel_requested))).one_or_none()
@@ -279,7 +335,13 @@ class JobStore:
     async def fail(self, lease: Lease, *, retryable: bool=False, unsupported: bool=False, cancellation_confirmed: bool=False) -> bool:
         return await self._finish(lease,'failed',retryable=retryable,unsupported=unsupported,cancellation_confirmed=cancellation_confirmed)
 
-    async def _finish(self, lease, outcome, *, artifact_id=None,retryable=False,unsupported=False,cancellation_confirmed=False):
+    async def report_crawl(self, lease: Lease, outcome: str) -> bool:
+        if lease.kind!=JobKind.CRAWL or outcome not in ('succeeded','failed','cancelled','runtime_limit'):
+            raise ValueError('Invalid crawl outcome')
+        return await self._finish(lease,'succeeded' if outcome=='succeeded' else 'failed',
+            cancellation_confirmed=outcome=='cancelled',result={'worker_outcome':outcome})
+
+    async def _finish(self, lease, outcome, *, artifact_id=None,retryable=False,unsupported=False,cancellation_confirmed=False,result=None):
         async with self.factory() as session, session.begin():
             row = (await session.execute(select(*JOB_FIELDS).where(*fence(lease)).with_for_update())).mappings().one_or_none()
             if row is None:
@@ -298,7 +360,7 @@ class JobStore:
             code = None if state=='cancelled' else 'handler_unsupported' if unsupported else 'handler_failed' if outcome=='failed' else None
             row = (await session.execute(update(jobs).where(*fence(lease)).values(state=state,
                 lease_owner=None,lease_expires_at=None,error_code=code,
-                artifact_id=artifact_id if state=='succeeded' else None,
+                artifact_id=artifact_id if state=='succeeded' else None,result=result or {},
                 updated_at=func.clock_timestamp()).returning(*JOB_FIELDS))).mappings().one_or_none()
             if row is None:
                 return False

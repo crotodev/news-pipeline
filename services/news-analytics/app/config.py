@@ -42,6 +42,20 @@ class AlertDestination(BaseModel):
         return value
 
 
+class CrawlWorkerCredential(BaseModel):
+    """A credential may claim/report crawl jobs only for its configured spiders."""
+    model_config=ConfigDict(extra='forbid',hide_input_in_errors=True)
+    token: SecretStr=Field(min_length=32,max_length=4096)
+    spiders: list[Literal['cnn','foxnews','nbcnews','reuters','bbc','apnews','guardian','nytimes','washingtonpost','wsj','aljazeera','cbsnews']]=Field(min_length=1,max_length=12)
+
+    @field_validator('token')
+    @classmethod
+    def safe_token(cls,value):
+        if not all(32<ord(c)<127 for c in value.get_secret_value()):
+            raise ValueError('Invalid worker credential')
+        return value
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ANALYTICS_", hide_input_in_errors=True)
 
@@ -68,6 +82,7 @@ class Settings(BaseSettings):
     article_timeout_ms: int = Field(default=2000, ge=100, le=60000)
     fulltext_timeout_ms: int = Field(default=1500, ge=100, le=60000)
     export_timeout_ms: int = Field(default=15000, ge=100, le=120000)
+    crawl_workers: dict[AlertName,CrawlWorkerCredential]=Field(default_factory=dict,max_length=32)
     artifact_root: str | None = None
     export_pool_size: int = Field(default=2, ge=1, le=4)
     export_max_rows: int = Field(default=100000, ge=1, le=1000000)

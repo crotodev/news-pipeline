@@ -15,6 +15,7 @@ async def capabilities(request: Request, principal: Principal = Depends(require_
         auth_mode=settings.auth_mode,
         permissions=list(ROLE_PERMISSIONS[principal.role]),
         integrations=[],
+        managed_crawls_configured=bool(settings.crawl_workers),
         supported_fields=["from" if field == "from_" else field for field in ArticleFilters.model_fields],
         article_grains=["latest_article", "revision", "receipt"],
         article_sorts=list(SORTS),
@@ -27,7 +28,7 @@ async def capabilities(request: Request, principal: Principal = Depends(require_
         count_types=["unavailable"],
         provenance="partial",
         watermark_scope="database",
-        unavailable_features=["prometheus", "model_registry", "operational_events", "oidc_login"] + ([] if settings.artifact_root else ["exports", "reports"]),
+        unavailable_features=["prometheus", "model_registry", "operational_events", "oidc_login"] + ([] if settings.artifact_root else ["exports", "reports"]) + ([] if settings.crawl_workers else ["managed_crawls"]),
         export_limits={"rows":settings.export_max_rows,"bytes":settings.export_max_bytes,"execution_ms":settings.export_timeout_ms,
                        "queue_wait_seconds":settings.export_queue_timeout_seconds,"retention_days":settings.retention_artifact_days},
     )

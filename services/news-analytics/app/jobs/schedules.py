@@ -93,14 +93,19 @@ _SCHEDULE_FAILURES = {
 
 
 async def _enqueue_due(session, store, row, now, request_id):
-    if row['job_type'] != JobKind.REPORT:
+    if row['job_type'] not in (JobKind.REPORT,JobKind.CRAWL):
         raise Problem(422, 'schedule_specification', 'Unsupported scheduled job type')
     user = (await session.execute(select(users).where(users.c.id == row['owner_id']))).mappings().one()
     if user['disabled'] or user['bootstrap_pending']:
         raise Problem(403, 'permission_denied', 'Permission denied')
     fire, following = due_fire(row, now)
-    payload = resolve_report(row['spec'], fire).model_copy(update={'accepted_at': now})
-    await store.enqueue(Principal(user['id'], user['email'], user['role']), JobKind.REPORT, payload.model_dump(),
+    if row['job_type']==JobKind.CRAWL:
+        payload=store.registry.require(JobKind.CRAWL).validate_wire(row['spec'])
+        kind=JobKind.CRAWL
+    else:
+        payload=resolve_report(row['spec'],fire).model_copy(update={'accepted_at':now})
+        kind=JobKind.REPORT
+    await store.enqueue(Principal(user['id'], user['email'], user['role']), kind, payload.model_dump(),
         idempotency_key=f"schedule:{row['id']}:{fire.isoformat()}", request_id=request_id, session=session,
         schedule_id=row['id'], scheduled_for=fire)
     await session.execute(update(schedules).where(schedules.c.id == row['id']).values(

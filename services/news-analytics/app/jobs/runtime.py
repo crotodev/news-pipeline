@@ -29,4 +29,7 @@ def registry(settings, factory, dataset_factory, storage):
             HandlerSpec(JobKind.EXPORT, ExportPayload, export, RetryPolicy.SAFE_REPEAT, 3),
             HandlerSpec(JobKind.REPORT, ReportPayload, report, RetryPolicy.SAFE_REPEAT, 3),
         ])
+    if settings.crawl_workers:
+        from app.jobs.crawls import crawl_handler
+        specs.append(crawl_handler({spider for worker in settings.crawl_workers.values() for spider in worker.spiders}))
     return HandlerRegistry(specs)

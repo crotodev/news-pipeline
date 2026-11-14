@@ -43,7 +43,7 @@ def install_problems(app: FastAPI):
             # Do not let credential-bearing internal exceptions reach a server trace.
             response = problem_response(request, 500, "internal_error", "Request failed")
         response.headers["X-Request-ID"] = request.state.request_id
-        if request.url.path.startswith("/api/"):
+        if request.url.path.startswith(("/api/", "/internal/")):
             response.headers["Cache-Control"] = "no-store"
         return response
 
