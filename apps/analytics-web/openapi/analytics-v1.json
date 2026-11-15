@@ -2967,6 +2967,49 @@
         "title": "ConfidenceCohort",
         "type": "object"
       },
+      "ConfirmRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "const": true,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "preview_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Preview Id",
+            "type": "string"
+          },
+          "preview_token": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Preview Token",
+            "type": "string"
+          },
+          "query": {
+            "$ref": "#/components/schemas/ReplayQuery"
+          },
+          "reason": {
+            "enum": [
+              "investigation",
+              "recovery",
+              "model_validation"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preview_id",
+          "preview_token",
+          "query",
+          "confirm",
+          "reason"
+        ],
+        "title": "ConfirmRequest",
+        "type": "object"
+      },
       "CrawlCapability": {
         "properties": {
           "available_spiders": {
@@ -3098,6 +3141,7 @@
           },
           "state": {
             "enum": [
+              "preview",
               "queued",
               "running",
               "succeeded",
@@ -5188,6 +5232,7 @@
           },
           "state": {
             "enum": [
+              "preview",
               "queued",
               "running",
               "succeeded",
@@ -6379,6 +6424,26 @@
         "title": "PauseRequest",
         "type": "object"
       },
+      "PreviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "$ref": "#/components/schemas/ReplayQuery"
+          },
+          "rate_per_second": {
+            "default": 10,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Rate Per Second",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "PreviewRequest",
+        "type": "object"
+      },
       "PreviewResponse": {
         "properties": {
           "evaluation": {
@@ -6766,6 +6831,249 @@
           "item"
         ],
         "title": "QuarantineResponse",
+        "type": "object"
+      },
+      "ReplayExample": {
+        "properties": {
+          "receipt_id": {
+            "title": "Receipt Id",
+            "type": "string"
+          },
+          "retained": {
+            "title": "Retained",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "receipt_id",
+          "retained"
+        ],
+        "title": "ReplayExample",
+        "type": "object"
+      },
+      "ReplayLimits": {
+        "properties": {
+          "max_selection": {
+            "title": "Max Selection",
+            "type": "integer"
+          },
+          "preview_ttl_seconds": {
+            "title": "Preview Ttl Seconds",
+            "type": "integer"
+          },
+          "rate_per_second": {
+            "title": "Rate Per Second",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_selection",
+          "rate_per_second",
+          "preview_ttl_seconds"
+        ],
+        "title": "ReplayLimits",
+        "type": "object"
+      },
+      "ReplayOutcome": {
+        "properties": {
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "outcome": {
+            "additionalProperties": true,
+            "title": "Outcome",
+            "type": "object"
+          },
+          "replay_id": {
+            "title": "Replay Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "replay_id",
+          "state",
+          "outcome"
+        ],
+        "title": "ReplayOutcome",
+        "type": "object"
+      },
+      "ReplayOutcomes": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "delivery_semantics": {
+            "default": "At-least-once. Sent is an acknowledged lower bound; send_attempts include pre-send intent. Uncertainty may include unsent intent. Lease fencing cannot retract a Kafka send.",
+            "title": "Delivery Semantics",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayOutcome"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "items",
+          "counts"
+        ],
+        "title": "ReplayOutcomes",
+        "type": "object"
+      },
+      "ReplayPreview": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "examples": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayExample"
+            },
+            "title": "Examples",
+            "type": "array"
+          },
+          "expired": {
+            "title": "Expired",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/ReplayLimits"
+          },
+          "preview_id": {
+            "title": "Preview Id",
+            "type": "string"
+          },
+          "preview_token": {
+            "title": "Preview Token",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "retained_count": {
+            "title": "Retained Count",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "preview",
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "interrupted"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "unavailable_count": {
+            "title": "Unavailable Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request_id",
+          "preview_id",
+          "preview_token",
+          "count",
+          "retained_count",
+          "unavailable_count",
+          "examples",
+          "limits",
+          "expires_at",
+          "expired",
+          "state"
+        ],
+        "title": "ReplayPreview",
+        "type": "object"
+      },
+      "ReplayQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "origin": {
+            "default": "raw",
+            "enum": [
+              "raw",
+              "enriched"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "receipt_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 1000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Ids"
+          },
+          "received_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received From"
+          },
+          "received_to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received To"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "title": "ReplayQuery",
         "type": "object"
       },
       "ReportItem": {
@@ -12947,6 +13255,284 @@
           }
         },
         "summary": "Metrics"
+      }
+    },
+    "/api/v1/operations/replay-preview": {
+      "post": {
+        "operationId": "preview_api_v1_operations_replay_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Preview"
+      }
+    },
+    "/api/v1/operations/replays": {
+      "post": {
+        "operationId": "create_api_v1_operations_replays_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Create"
+      }
+    },
+    "/api/v1/operations/replays/{id}/items": {
+      "get": {
+        "operationId": "outcomes_api_v1_operations_replays__id__items_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayOutcomes"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Outcomes"
       }
     },
     "/api/v1/overview": {

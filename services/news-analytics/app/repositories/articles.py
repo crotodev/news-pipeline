@@ -132,12 +132,22 @@ class ArticleRepository:
                 .where(tables.inference_results.c.id == result["id"]))).mappings().one_or_none()
             if previous is None:
                 await self.session.execute(insert(tables.inference_results).values(**result))
-            elif previous["revision_id"] != revision["id"] or previous["input_event_id"] != result["input_event_id"]:
-                raise ValueError("processing_revision_conflict")
-            elif result["result_order"] > previous["result_order"]:
-                await self.session.execute(update(tables.inference_results)
-                    .where(tables.inference_results.c.id == result["id"])
-                    .values(**result, updated_at=func.now()))
+            else:
+                prior_pipeline = previous["provenance"].get("pipeline", {})
+                current_pipeline = result["provenance"].get("pipeline", {})
+                same_replay = bool(current_pipeline.get("replay_id")) and (
+                    prior_pipeline.get("replay_id") == current_pipeline["replay_id"]
+                    and prior_pipeline.get("replay_of") == current_pipeline.get("replay_of"))
+                different_input = previous["input_event_id"] != result["input_event_id"]
+                if previous["revision_id"] != revision["id"] or (different_input and not same_replay):
+                    raise ValueError("processing_revision_conflict")
+                # A repeated send of one replay item is another physical attempt,
+                # not a replacement logical prediction. Keep its first accepted
+                # result and input reference together; receipts retain every body.
+                if not (same_replay and different_input) and result["result_order"] > previous["result_order"]:
+                    await self.session.execute(update(tables.inference_results)
+                        .where(tables.inference_results.c.id == result["id"])
+                        .values(**result, updated_at=func.now()))
             await self.session.execute(insert(tables.inference_attempts).values(**normalized.attempt))
         await self.session.execute(update(tables.ingest_receipts)
             .where(tables.ingest_receipts.c.id == receipt_id)

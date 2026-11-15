@@ -133,10 +133,10 @@ class JobStore:
             await self._actor(session,actor,permission(row['kind']))
             if row['kind'] in (JobKind.ALERT_EVALUATION, JobKind.ALERT_DELIVERY):
                 raise Problem(409, 'job_cancel_state', 'Alert work is managed by the scheduler')
-            if row['state'] in ('queued','running') and not row['cancel_requested']:
+            if row['state'] in ('preview','queued','running') and not row['cancel_requested']:
                 row = (await session.execute(update(jobs).where(jobs.c.id==id,
                     jobs.c.epoch==row['epoch'],jobs.c.lease_owner==row['lease_owner']).values(
-                    state='cancelled' if row['state']=='queued' else 'running',cancel_requested=True,
+                    state='cancelled' if row['state'] in ('preview','queued') else 'running',cancel_requested=True,
                     updated_at=func.clock_timestamp()).returning(*JOB_FIELDS))).mappings().one()
                 await record_job_audit(session,row=row,action='cancel',actor_id=actor.id,
                     request_id=request_id,reason='user_request')
@@ -149,7 +149,9 @@ class JobStore:
             if row['kind'] in (JobKind.ALERT_EVALUATION, JobKind.ALERT_DELIVERY):
                 raise Problem(409, 'job_retry_state', 'Alert work is managed by the scheduler')
             spec = self.registry.require(JobKind(row['kind']))
-            spec.validate_wire(row['payload'])
+            validated = spec.validate_wire(row['payload'])
+            if row['kind']==JobKind.REPLAY and getattr(validated,'reason',None) is None:
+                raise Problem(409,'replay_unconfirmed','A signed preview confirmation is required before replay execution')
             if row['state'] not in ('failed','interrupted'):
                 raise Problem(409,'job_retry_state','Only failed or interrupted jobs can be retried')
             if not self._repeat_allowed(row,await self._attempt_policy(session,row),spec) and not acknowledge_side_effects:

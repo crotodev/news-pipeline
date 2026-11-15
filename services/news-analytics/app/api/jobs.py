@@ -24,7 +24,7 @@ class JobItem(BaseModel):
     id: str
     owner_id: str
     kind: JobKind
-    state: Literal['queued','running','succeeded','failed','cancelled','interrupted']
+    state: Literal['preview','queued','running','succeeded','failed','cancelled','interrupted']
     attempts: int
     cancel_requested: bool
     error_code: str | None

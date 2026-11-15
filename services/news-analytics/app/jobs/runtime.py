@@ -20,7 +20,9 @@ def registry(settings, factory, dataset_factory, storage):
     async def report(context, payload):
         return await report_job(context, payload, settings, dataset_factory, storage)
 
+    from app.jobs.replay import replay_handler
     specs = [
+        replay_handler(settings, factory),
         HandlerSpec(JobKind.ALERT_EVALUATION, EvaluationPayload, evaluate, RetryPolicy.SAFE_REPEAT, 3),
         HandlerSpec(JobKind.ALERT_DELIVERY, DeliveryPayload, deliver, RetryPolicy.OPERATOR_ONLY, 1),
     ]

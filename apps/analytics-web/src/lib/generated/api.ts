@@ -757,6 +757,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/replay-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview */
+        post: operations["preview_api_v1_operations_replay_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/replays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create */
+        post: operations["create_api_v1_operations_replays_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/replays/{id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Outcomes */
+        get: operations["outcomes_api_v1_operations_replays__id__items_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/overview": {
         parameters: {
             query?: never;
@@ -2171,6 +2222,24 @@ export interface components {
              */
             upper_inclusive: boolean;
         };
+        /** ConfirmRequest */
+        ConfirmRequest: {
+            /**
+             * Confirm
+             * @constant
+             */
+            confirm: true;
+            /** Preview Id */
+            preview_id: string;
+            /** Preview Token */
+            preview_token: string;
+            query: components["schemas"]["ReplayQuery"];
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "investigation" | "recovery" | "model_validation";
+        };
         /** CrawlCapability */
         CrawlCapability: {
             /** Available Spiders */
@@ -2236,7 +2305,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+            state: "preview" | "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
             /**
              * Updated At
              * Format: date-time
@@ -3045,7 +3114,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+            state: "preview" | "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
             /**
              * Updated At
              * Format: date-time
@@ -3511,6 +3580,15 @@ export interface components {
             /** Paused */
             paused: boolean;
         };
+        /** PreviewRequest */
+        PreviewRequest: {
+            query: components["schemas"]["ReplayQuery"];
+            /**
+             * Rate Per Second
+             * @default 10
+             */
+            rate_per_second: number;
+        };
         /** PreviewResponse */
         PreviewResponse: {
             evaluation: components["schemas"]["Evaluation"];
@@ -3665,6 +3743,98 @@ export interface components {
             item: components["schemas"]["QuarantineItem"];
             /** Request Id */
             request_id: string;
+        };
+        /** ReplayExample */
+        ReplayExample: {
+            /** Receipt Id */
+            receipt_id: string;
+            /** Retained */
+            retained: boolean;
+        };
+        /** ReplayLimits */
+        ReplayLimits: {
+            /** Max Selection */
+            max_selection: number;
+            /** Preview Ttl Seconds */
+            preview_ttl_seconds: number;
+            /** Rate Per Second */
+            rate_per_second: number;
+        };
+        /** ReplayOutcome */
+        ReplayOutcome: {
+            /** Item Id */
+            item_id: string;
+            /** Outcome */
+            outcome: {
+                [key: string]: unknown;
+            };
+            /** Replay Id */
+            replay_id: string;
+            /** State */
+            state: string;
+        };
+        /** ReplayOutcomes */
+        ReplayOutcomes: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /**
+             * Delivery Semantics
+             * @default At-least-once. Sent is an acknowledged lower bound; send_attempts include pre-send intent. Uncertainty may include unsent intent. Lease fencing cannot retract a Kafka send.
+             */
+            delivery_semantics: string;
+            /** Items */
+            items: components["schemas"]["ReplayOutcome"][];
+            /** Request Id */
+            request_id: string;
+        };
+        /** ReplayPreview */
+        ReplayPreview: {
+            /** Count */
+            count: number;
+            /** Examples */
+            examples: components["schemas"]["ReplayExample"][];
+            /** Expired */
+            expired: boolean;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            limits: components["schemas"]["ReplayLimits"];
+            /** Preview Id */
+            preview_id: string;
+            /** Preview Token */
+            preview_token: string;
+            /** Request Id */
+            request_id: string;
+            /** Retained Count */
+            retained_count: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "preview" | "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+            /** Unavailable Count */
+            unavailable_count: number;
+        };
+        /** ReplayQuery */
+        ReplayQuery: {
+            /**
+             * Origin
+             * @default raw
+             * @enum {string}
+             */
+            origin: "raw" | "enriched";
+            /** Receipt Ids */
+            receipt_ids?: string[] | null;
+            /** Received From */
+            received_from?: string | null;
+            /** Received To */
+            received_to?: string | null;
+            /** Sources */
+            sources?: string[];
         };
         /** ReportItem */
         ReportItem: {
@@ -7357,6 +7527,240 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_api_v1_operations_replay_preview_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayPreview"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    create_api_v1_operations_replays_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    outcomes_api_v1_operations_replays__id__items_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayOutcomes"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
                 };
             };
         };
