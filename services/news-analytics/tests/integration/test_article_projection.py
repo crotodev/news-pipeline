@@ -486,3 +486,47 @@ async def test_enriched_placeholder_equal_source_and_receipt_times_use_stable_me
 
     assert snapshots[0] == snapshots[1]
     assert snapshots[0][0]["replay_id"] == "replay-z"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lineage", ["absent", None, ""], ids=["absent", "null", "empty"])
+async def test_replay_without_original_lineage_cannot_merge_different_physical_inputs(repository, lineage):
+    from app.domain.identity import processing_id
+
+    repo, session = repository
+    value = article("enriched-valid.json")
+    metadata = value["_pipeline"]
+    metadata.update(replay_id="explicit-replay", event_id="physical-first")
+    if lineage == "absent":
+        metadata.pop("replay_of", None)
+    else:
+        metadata["replay_of"] = lineage
+    metadata["processing_id"] = processing_id(
+        metadata["event_id"], metadata.get("pipeline_version"),
+        metadata.get("preprocessing_version"), metadata["model_versions"], metadata["replay_id"])
+
+    if lineage == "":
+        # The existing schema rejects empty strings before projection.
+        assert (await ingest(repo, value, 1, origin="enriched")).quarantined
+        value["_pipeline"]["event_id"] = "physical-second"
+        assert (await ingest(repo, value, 2, origin="enriched")).quarantined
+        assert len(await rows(session, "quarantine_records")) == 2
+        assert await rows(session, "inference_results") == []
+        assert await rows(session, "inference_attempts") == []
+        return
+
+    # Incomplete lineage still follows the existing same-input behavior.
+    assert not (await ingest(repo, value, 1, origin="enriched")).quarantined
+    assert not (await ingest(repo, value, 2, origin="enriched")).quarantined
+    different = copy.deepcopy(value)
+    different["_pipeline"]["event_id"] = "physical-second"
+    different["sentiment_score"] = 0.1
+    with pytest.raises(ValueError, match="processing_revision_conflict"):
+        await ingest(repo, different, 3, origin="enriched")
+
+    result = (await rows(session, "inference_results"))[0]
+    assert result["input_event_id"] == "physical-first"
+    assert result["sentiment_score"] == value["sentiment_score"]
+    assert len(await rows(session, "ingest_receipts")) == 2
+    assert len(await rows(session, "article_observations")) == 1
+    assert len(await rows(session, "inference_attempts")) == 2

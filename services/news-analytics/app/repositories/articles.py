@@ -135,7 +135,7 @@ class ArticleRepository:
             else:
                 prior_pipeline = previous["provenance"].get("pipeline", {})
                 current_pipeline = result["provenance"].get("pipeline", {})
-                same_replay = bool(current_pipeline.get("replay_id")) and (
+                same_replay = bool(current_pipeline.get("replay_id")) and bool(current_pipeline.get("replay_of")) and (
                     prior_pipeline.get("replay_id") == current_pipeline["replay_id"]
                     and prior_pipeline.get("replay_of") == current_pipeline.get("replay_of"))
                 different_input = previous["input_event_id"] != result["input_event_id"]

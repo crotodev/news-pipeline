@@ -340,7 +340,7 @@ async def test_projection_replay_identity_keeps_first_result_and_rejects_revisio
     from app.domain.identity import processing_id
     from app.domain.normalization import Transport
     from app.repositories.articles import ArticleRepository
-    from app.models.articles import inference_results,inference_attempts
+    from app.models.articles import inference_results,inference_attempts,ingest_receipts,article_observations
     factory,engine=ingestion_db
     value=article('enriched-valid.json')
     meta=value['_pipeline']
@@ -358,6 +358,8 @@ async def test_projection_replay_identity_keeps_first_result_and_rejects_revisio
         result=(await session.execute(select(inference_results))).mappings().one()
         assert result['input_event_id']=='physical-a' and result['sentiment_score']==value['sentiment_score']
         assert await session.scalar(select(func.count()).select_from(inference_attempts))==2
+        assert await session.scalar(select(func.count()).select_from(ingest_receipts))==2
+        assert await session.scalar(select(func.count()).select_from(article_observations))==2
     changed=copy.deepcopy(repeated);changed['fingerprint']='different-revision';changed['_pipeline']['revision_id']=None;changed['_pipeline']['event_id']='physical-c'
     with pytest.raises(ValueError,match='processing_revision_conflict'):await put(changed,3)
     forged=copy.deepcopy(repeated);forged['_pipeline']['replay_id']='different-item'
@@ -366,6 +368,9 @@ async def test_projection_replay_identity_keeps_first_result_and_rejects_revisio
     assert not (await put(new,5)).quarantined
     async with factory() as session:
         assert await session.scalar(select(func.count()).select_from(inference_results))==2
+        assert await session.scalar(select(func.count()).select_from(inference_attempts))==3
+        assert await session.scalar(select(func.count()).select_from(ingest_receipts))==4
+        assert await session.scalar(select(func.count()).select_from(article_observations))==3
 
 @pytest.mark.asyncio
 async def test_replay_rate_bound_and_worker_cancellation_preserve_uncertainty(auth_env):
