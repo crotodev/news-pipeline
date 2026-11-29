@@ -86,6 +86,9 @@ it("provides keyboard equivalent actions and distinguishes zero from unknown", a
           sample_count: 0,
           eligible_count: 0,
           coverage: {
+            imports: [],
+            imports_truncated: false,
+            retention: {},
             status: "unknown",
             partitions: [],
             provenance: "partial",

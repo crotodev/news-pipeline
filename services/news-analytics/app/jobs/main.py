@@ -14,6 +14,7 @@ from app.config import Settings
 from app.jobs.alerts import enqueue_due
 from app.db import create_engine
 from app.jobs.runtime import registry
+from app.jobs.retention import enqueue_due as retention_due
 from app.jobs.store import JobStore
 from app.jobs.worker import Worker
 from app.jobs.schedules import tick
@@ -28,7 +29,7 @@ async def run(args):
     try:
         if args.command=='tick':
             print(await tick(factory,handlers) + await enqueue_due(factory,handlers)
-                  + await enqueue_deliveries(factory,handlers))
+                  + await enqueue_deliveries(factory,handlers) + await retention_due(factory,handlers,settings))
         elif args.command=='purge':print(await storage.purge())
         else:
             worker=Worker(JobStore(factory,handlers),'local-'+uuid4().hex)

@@ -61,7 +61,7 @@ def test_empty_database_upgrade_indexes_constraints_and_populated_upgrade():
                 with connection.begin_nested():
                     connection.execute(text("INSERT INTO consumer_coverage(group_name,cluster_generation,topic,partition,initial_earliest,initial_highwater,next_offset,complete_through,gaps,status) VALUES ('g','c','t',0,5,20,8,8,'[]','gapped')"))
             assert connection.scalar(text("SELECT row_cursor FROM import_manifests WHERE id='fixture'")) == 7
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0006_replay_previews"
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0007_history_retention"
             row = connection.execute(text("SELECT paused, error_code FROM schedules WHERE id='schedule'")).one()
             assert row == (False, None)
             with pytest.raises(IntegrityError):

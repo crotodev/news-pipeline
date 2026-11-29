@@ -42,6 +42,9 @@ export const page: ArticleList = {
   as_of: "2026-10-22T12:00:00Z",
   observed_at: null,
   coverage: {
+    imports: [],
+    imports_truncated: false,
+    retention: {},
     status: "incomplete",
     provenance: "partial",
     receipt_links: "partial",

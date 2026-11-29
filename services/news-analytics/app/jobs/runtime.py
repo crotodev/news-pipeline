@@ -26,6 +26,12 @@ def registry(settings, factory, dataset_factory, storage):
         HandlerSpec(JobKind.ALERT_EVALUATION, EvaluationPayload, evaluate, RetryPolicy.SAFE_REPEAT, 3),
         HandlerSpec(JobKind.ALERT_DELIVERY, DeliveryPayload, deliver, RetryPolicy.OPERATOR_ONLY, 1),
     ]
+    if settings.import_catalog:
+        from app.jobs.imports import import_handler
+        specs.append(import_handler(settings))
+    if settings.retention_policy.raw_payload_days or settings.retention_policy.artifacts:
+        from app.jobs.retention import retention_handler
+        specs.append(retention_handler(settings, storage))
     if settings.artifact_root:
         specs.extend([
             HandlerSpec(JobKind.EXPORT, ExportPayload, export, RetryPolicy.SAFE_REPEAT, 3),

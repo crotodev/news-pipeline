@@ -154,6 +154,9 @@ class DatasetCoverage(BaseModel):
     provenance: Literal["partial"]
     receipt_links: str
     window: dict | None = None
+    imports: list[dict] = []
+    imports_truncated: bool = False
+    retention: dict = {}
 
 
 class DatasetEnvelope(BaseModel):

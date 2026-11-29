@@ -58,7 +58,7 @@ async def test_exports_registered_and_owned_downloads(auth_env,tmp_path):
         await session.execute(text("UPDATE artifacts SET expires_at=clock_timestamp()-interval '1 second'"));await session.commit()
     assert (await client.get(download)).status_code==410
     assert await app.state.artifact_storage.purge()==1
-    assert (await client.get(download)).status_code==404
+    assert (await client.get(download)).status_code==410
     assert list(tmp_path.iterdir())==[]
 
 @pytest.mark.asyncio

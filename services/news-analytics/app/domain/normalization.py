@@ -30,6 +30,35 @@ class Transport:
         return [self.cluster_generation, self.topic, self.partition, self.offset]
 
 
+@dataclass(frozen=True)
+class ImportTransport:
+    """Archive identity is not a physical Kafka receipt or source coordinate."""
+    file_hash: str
+    row: int
+    kind: str
+    provenance: dict
+    cluster_generation: None = None
+    topic: None = None
+    partition: None = None
+    offset: None = None
+    kafka_timestamp: None = None
+
+    def __post_init__(self):
+        if (not isinstance(self.file_hash,str) or len(self.file_hash)!=64
+                or any(c not in '0123456789abcdef' for c in self.file_hash)
+                or type(self.row) is not int or self.row<0 or self.kind not in ('raw','enriched')
+                or any(v is not None for v in (self.cluster_generation,self.topic,self.partition,self.offset,self.kafka_timestamp))):
+            raise ValueError('invalid_archive_transport')
+
+    @property
+    def receipt_id(self):
+        return stable_id("archive-receipt-v1", self.kind, self.file_hash, self.row)
+
+    @property
+    def order(self):
+        return [None, None, None, None]
+
+
 def utc(value: datetime) -> datetime:
     if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
         raise ValueError("received_at requires an aware datetime")
@@ -118,8 +147,9 @@ class NormalizedArticle:
 
 
 def normalize(value: dict, transport: Transport, received_at: datetime, origin: str,
-              payload_hash: str) -> NormalizedArticle:
-    flags: list[str] = []
+              payload_hash: str, *, import_kind: str | None = None) -> NormalizedArticle:
+    effective_origin = import_kind if origin == "import" else origin
+    flags: list[str] = ["archive_import"] if origin == "import" else []
     meta = value.get("_pipeline") or {}
     url_hash = value.get("url_hash")
     if not url_hash:
@@ -134,14 +164,21 @@ def normalize(value: dict, transport: Transport, received_at: datetime, origin: 
     if scraped is None:
         flags.append("received_at_fallback")
     known_input = meta.get("event_id")
-    event_id = known_input or (transport.receipt_id if origin != "enriched" else stable_id("legacy-observation-v1", rid))
+    event_id = known_input or (transport.receipt_id if effective_origin != "enriched" else stable_id("legacy-observation-v1", rid))
     source_order = [meta.get(k) for k in ("cluster_generation", "topic", "partition", "offset")]
     if any(v is None for v in source_order):
-        source_order = transport.order
-        flags.append("source_transport_fallback")
-    ordering = [iso(scraped or received_at), *source_order, event_id]
+        if origin == "import":
+            flags.append("source_transport_unavailable")
+        else:
+            source_order = transport.order
+            flags.append("source_transport_fallback")
+    # Ordering sentinels are internal sort keys, never asserted source coordinates.
+    order = [source_order[0] or "", source_order[1] or "",
+             source_order[2] if source_order[2] is not None else -1,
+             source_order[3] if source_order[3] is not None else -1]
+    ordering = [iso(scraped or received_at), *order, event_id]
     result = attempt = None
-    if origin == "enriched":
+    if effective_origin == "enriched":
         versions = meta.get("model_versions")
         if known_input or meta.get("replay_id"):
             pid = processing_id(known_input, meta.get("pipeline_version"), meta.get("preprocessing_version"), versions or {}, meta.get("replay_id"))
@@ -184,7 +221,7 @@ def normalize(value: dict, transport: Transport, received_at: datetime, origin: 
                       sentiment_score=sentiment_score, category_label=labels["category"],
                       category_score=category_score, inferred_at=inferred_at, errors=errors,
                       llm_json=value.get("llm_analysis"), result_order=result_order,
-                      provenance={"quality_flags": sorted(set(flags)), "pipeline": meta})
+                      provenance={"quality_flags": sorted(set(flags)), "pipeline": meta, **({"import": transport.provenance} if origin == "import" else {})})
         attempt = dict(id=transport.receipt_id, processing_id=pid, outcome=outcome,
                        inferred_at=inferred_at, result_order=result_order,
                        quality_flags=sorted(set(flags)))
@@ -193,10 +230,11 @@ def normalize(value: dict, transport: Transport, received_at: datetime, origin: 
                     summary=value.get("summary"), url=value["url"], source=value["source"],
                     published_at=published, scraped_at=scraped, origin=origin,
                     provenance={"quality_flags": sorted(set(flags)),
-                                "canonical_order": [{"enriched": 0, "import": 1, "raw": 2}[origin],
+                                **({"import": transport.provenance} if origin == "import" else {}),
+                                "canonical_order": [({"raw": 1, "enriched": 0}[effective_origin] if origin == "import" else {"enriched": 0, "raw": 2}[origin]),
                                                     *ordering, payload_hash]})
     observation = dict(event_id=event_id, revision_id=rid,
-                       raw_receipt_id=transport.receipt_id if origin != "enriched" else None,
+                       raw_receipt_id=transport.receipt_id if effective_origin != "enriched" else None,
                        received_at=received_at, scraped_at=scraped, transport_order=source_order,
                        ordering_key=ordering, replay_id=meta.get("replay_id"),
                        quality_flags=sorted(set(flags)))

@@ -17,11 +17,12 @@ def identifier(name="id", **kwargs):
 
 
 ingest_receipts = Table("ingest_receipts", metadata,
-    identifier(primary_key=True), identifier("cluster_generation", nullable=False),
-    identifier("topic", nullable=False), Column("partition", Integer, nullable=False),
-    Column("offset", BigInteger, nullable=False), Column("kafka_timestamp", DateTime(timezone=True)),
+    identifier(primary_key=True), identifier("cluster_generation"),
+    identifier("topic"), Column("partition", Integer),
+    Column("offset", BigInteger), Column("kafka_timestamp", DateTime(timezone=True)),
     Column("received_at", DateTime(timezone=True), nullable=False), identifier("payload_hash", nullable=False),
-    Column("payload_json", JSONB), identifier("origin", nullable=False),
+    Column("payload_json", JSONB), Column("payload_expired_at", DateTime(timezone=True)),
+    Column("import_provenance", JSONB), identifier("origin", nullable=False),
     Column("revision_id", Text, ForeignKey("article_revisions.id")),
     Column("observation_id", Text, ForeignKey("article_observations.event_id")), *timestamps(),
     UniqueConstraint("cluster_generation", "topic", "partition", "offset", name="uq_receipt_transport"),

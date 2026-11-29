@@ -432,6 +432,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Catalog */
+        get: operations["catalog_api_v1_imports_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Import Coverage */
+        get: operations["import_coverage_api_v1_imports_coverage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/incidents": {
         parameters: {
             query?: never;
@@ -740,6 +774,23 @@ export interface paths {
         patch: operations["pause_schedule_api_v1_operations_crawls_schedules__id__patch"];
         trace?: never;
     };
+    "/api/v1/operations/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Import */
+        post: operations["create_import_api_v1_operations_imports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/metrics/{name}": {
         parameters: {
             query?: never;
@@ -802,6 +853,23 @@ export interface paths {
         get: operations["outcomes_api_v1_operations_replays__id__items_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Retention */
+        post: operations["create_retention_api_v1_operations_retention_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -928,6 +996,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/retention/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Snapshots */
+        get: operations["snapshots_api_v1_retention_snapshots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reviews": {
         parameters: {
             query?: never;
@@ -996,6 +1081,23 @@ export interface paths {
         head?: never;
         /** Pause Schedule */
         patch: operations["pause_schedule_api_v1_schedules__id__patch"];
+        trace?: never;
+    };
+    "/api/v1/settings/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retention Policy */
+        get: operations["retention_policy_api_v1_settings_retention_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/silences": {
@@ -2646,6 +2748,18 @@ export interface components {
         };
         /** DatasetCoverage */
         DatasetCoverage: {
+            /**
+             * Imports
+             * @default []
+             */
+            imports: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Imports Truncated
+             * @default false
+             */
+            imports_truncated: boolean;
             /** Partitions */
             partitions: {
                 [key: string]: unknown;
@@ -2657,6 +2771,13 @@ export interface components {
             provenance: "partial";
             /** Receipt Links */
             receipt_links: string;
+            /**
+             * Retention
+             * @default {}
+             */
+            retention: {
+                [key: string]: unknown;
+            };
             /**
              * Status
              * @enum {string}
@@ -3016,6 +3137,30 @@ export interface components {
             /** Request Id */
             request_id: string;
         };
+        /** HistoryPage */
+        HistoryPage: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Coverage */
+            coverage: {
+                [key: string]: unknown;
+            };
+            /** Items */
+            items: {
+                [key: string]: unknown;
+            }[];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Observed At */
+            observed_at: string | null;
+            /** Request Id */
+            request_id: string;
+            /** Warnings */
+            warnings: string[];
+        };
         /** IdentityResponse */
         IdentityResponse: {
             /** Csrf Token */
@@ -3027,6 +3172,11 @@ export interface components {
             /** Timezone */
             timezone: string;
             user: components["schemas"]["UserResponse"];
+        };
+        /** ImportRequest */
+        ImportRequest: {
+            /** Catalog Id */
+            catalog_id: string;
         };
         /** IncidentEventItem */
         IncidentEventItem: {
@@ -3974,6 +4124,8 @@ export interface components {
             definition: components["schemas"]["MetricDefinition"];
             widget: components["schemas"]["DashboardWidget"];
         };
+        /** RetentionPayload */
+        RetentionPayload: Record<string, never>;
         /** RetryRequest */
         RetryRequest: {
             /**
@@ -6194,6 +6346,58 @@ export interface operations {
             };
         };
     };
+    catalog_api_v1_imports_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    import_coverage_api_v1_imports_coverage_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_incidents_api_v1_incidents_get: {
         parameters: {
             query?: {
@@ -7500,6 +7704,41 @@ export interface operations {
             };
         };
     };
+    create_import_api_v1_operations_imports_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     metrics_api_v1_operations_metrics__name__get: {
         parameters: {
             query?: never;
@@ -7761,6 +8000,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    create_retention_api_v1_operations_retention_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetentionPayload"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -8042,6 +8316,38 @@ export interface operations {
             };
         };
     };
+    snapshots_api_v1_retention_snapshots_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     history_api_v1_reviews_get: {
         parameters: {
             query: {
@@ -8269,6 +8575,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    retention_policy_api_v1_settings_retention_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

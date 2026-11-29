@@ -56,6 +56,22 @@ class CrawlWorkerCredential(BaseModel):
         return value
 
 
+class ImportEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    root: AlertName
+    path: str = Field(min_length=1, max_length=1024)
+    format: Literal["legacy", "committed"]
+    kind: Literal["raw", "enriched"]
+
+
+class RetentionPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    raw_payload_days: RetentionDays | None = None
+    artifacts: bool = False
+    owner_id: str | None = Field(default=None, min_length=1, max_length=128)
+    chunk_rows: int = Field(default=100, ge=1, le=500)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ANALYTICS_", hide_input_in_errors=True)
 
@@ -83,6 +99,10 @@ class Settings(BaseSettings):
     fulltext_timeout_ms: int = Field(default=1500, ge=100, le=60000)
     export_timeout_ms: int = Field(default=15000, ge=100, le=120000)
     crawl_workers: dict[AlertName,CrawlWorkerCredential]=Field(default_factory=dict,max_length=32)
+    import_roots: dict[AlertName, str] = Field(default_factory=dict, max_length=32)
+    import_catalog: dict[AlertName, ImportEntry] = Field(default_factory=dict, max_length=200)
+    import_chunk_rows: int = Field(default=100, ge=1, le=500)
+    retention_policy: RetentionPolicy = Field(default_factory=RetentionPolicy)
     artifact_root: str | None = None
     export_pool_size: int = Field(default=2, ge=1, le=4)
     export_max_rows: int = Field(default=100000, ge=1, le=1000000)

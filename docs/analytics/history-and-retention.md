@@ -1,0 +1,51 @@
+# Historical imports and retention
+
+Configure an immutable archive mount read-only at the OS/container layer. The analytics service only opens archive files for reading. Configure `ANALYTICS_IMPORT_ROOTS` (named absolute directories) and `ANALYTICS_IMPORT_CATALOG` (at most 200 operator-curated entries). Browser callers and the CLI select a catalog ID; neither accepts arbitrary paths.
+
+```json
+{"archive":"/mnt/news-archive"}
+```
+
+```json
+{
+  "legacy-2025":{"root":"archive","path":"legacy/2025.parquet","format":"legacy","kind":"enriched"},
+  "batch-12":{"root":"archive","path":"checkpoint_generation=g/batch_id=12/ingest_date=2026-10-17/_COMMITTED.json","format":"committed","kind":"enriched"}
+}
+```
+
+Use the analytics Python 3.11 environment, apply Alembic migrations through `0007_history_retention`, then run:
+
+```sh
+python scripts/analytics_import.py catalog
+python scripts/analytics_import.py enqueue legacy-2025 --owner-id existing-operator --idempotency-key import-legacy-2025
+# From services/news-analytics, with the same configuration:
+python -m app.jobs.main worker --once
+```
+
+The CLI queues an owned, audited job and rechecks the owner's current database role. The normal shared worker claims import/retention jobs; crawl work stays on its separate worker path. API equivalents are `GET /api/v1/imports/catalog` and `POST /api/v1/operations/imports` with `{"catalog_id":"legacy-2025"}` and `Idempotency-Key`. Operator permission and session CSRF apply. Job reads, cancellation and retries use the existing owner-scoped jobs routes.
+
+A committed entry must point at an exact `_COMMITTED.json` frame matching its checkpoint generation, integer batch and ISO ingest date. Every relative Parquet entry must have exact bytes and SHA256, the file inventory must match, and footer row counts must sum to the manifest total. Traversal, Windows drive paths, symlinks, extra Parquet files and incomplete batches fail closed. Validation is local to the selected marker; streamer discovery/retry behavior is unchanged. Legacy Parquet remains explicitly uncertified and is never retroactively presented as a committed batch. There is no Mongo adapter because the repository has no historical collection contract.
+
+Projection uses canonical article normalization with explicit raw/enriched import kind. Unknown columns survive the receipt payload. Legacy model versions and physical Kafka coordinates remain null. Actual `_pipeline` source observations survive without being relabeled as physical receipt coordinates. Received time means import receipt acceptance time; source scrape/publish clocks remain their observed values. Bad timestamps remain quality flags. Import receipt identity is kind + content SHA256 + file-row index, independent of catalog aliases. Reimporting bytes does not inflate receipts, predictions, revisions or consumer cursors. Different content is different evidence. A changed catalog/configuration receives a different checkpoint; changing content in an already checkpointed catalog fails and requires a new operator catalog entry.
+
+Chunks default to 100 rows (`ANALYTICS_IMPORT_CHUNK_ROWS`, maximum 500). PyArrow iterates bounded batches; resume scans past committed rows without retaining the whole file. Full-file SHA256 validation on each read chunk fences content changes; this favors integrity over throughput on very large files. Projection and row cursor commit together under the active job lease and catalog lock. Quarantined rows, missing/unreadable files and interrupted chunks remain visible. `GET /api/v1/imports/coverage` provides signed pages with earliest/latest observed scrape time, row cursor, partial/error state and complete-through scoped **only to the selected catalog files**. This does not assert that upstream history is complete. Dataset responses also include import coverage and expiry warnings.
+
+## Explicit retention policy
+
+Defaults perform no automated expiry. Existing `retention_article_days`/event/audit/rollup defaults do not authorize row deletion. Configure the explicit policy, for example:
+
+```json
+{"raw_payload_days":90,"artifacts":true,"owner_id":"existing-operator","chunk_rows":100}
+```
+
+Set this as `ANALYTICS_RETENTION_POLICY`. The normal `python -m app.jobs.main tick` queues one owned retention job per UTC day when `owner_id` and at least one byte-expiry policy are configured. The shared worker executes it. An administrator can explicitly queue `/api/v1/operations/retention` with an empty `{}` body and an idempotency key; caller-supplied policies are rejected. `/api/v1/settings/retention` explains enabled/disabled policies and blocked detail/event expiry. No UI controls are added in Task27; Task29 consumes these routes.
+
+Before clearing eligible receipt `payload_json`, the worker materializes canonical `article_count` snapshots for both receipt and revision grains in the affected UTC received-day buckets. Definition: `canonical-article-count-received-day-snapshot-v1`. Counts cover all rows, dimensions and model cohorts in that bucket, using the same `article_rows` relation as live queries. A repeatable-read transaction verifies direct-query parity, records source watermark, as-of and expiry cutoff, then clears at most the configured chunk under the job epoch fence. Count snapshots use idempotent replacement, never incremental count additions. They remain readable at `/api/v1/retention/snapshots` with signed paging.
+
+These are explicitly **database snapshots**, not live dashboard substitutes or a guarantee of complete upstream coverage. Later observations can move a revision between received-day buckets. Old snapshots retain their as-of/source watermark; a later materialization of that bucket replaces it coherently. Latest-article, other metrics, dimensions, score/model filters and arbitrary time bases are not covered. Existing live dashboards continue querying retained rows. No general one-year analytics guarantee is claimed.
+
+All article bodies, revision/observation/result/receipt rows, source metadata, reviews, incident trigger evidence, event history, reports, replay preview/execution identities and audit remain retained. Their deletion is explicitly blocked until compatible aggregation/explanatory retention exists. Only raw receipt payload copies and expired terminal artifact bytes are removed. `payload_expired_at`, payload hashes and import provenance survive. Reimport does not refill expired payloads. Frozen replay of an expired payload becomes unavailable, without falling back to a current article body. Body copies and quarantine previews remain retained; this is not a data-erasure feature.
+
+Artifact expiry requires an already configured artifact root and selects exact expired terminal-job artifacts in deterministic bounded chunks. Every path is resolved and checked for containment/symlinks before unlink. No recursive deletion or unowned file discovery occurs. Artifact checksum, original size, metadata and job association survive as an expired tombstone. Download stays HTTP 410, expired bytes stop consuming quota, and retry cannot silently recreate an expired artifact identity. The explicit operator `purge` CLI follows the same tombstone behavior; create a new export/report job for fresh output. Inflight/reserved artifacts on queued/running jobs are excluded. Filesystem/database failure can leave already missing expired bytes; the next run safely completes the marker without fabricating data.
+
+No legal-hold override is implemented; all row/body/evidence deletion is already blocked. Backup/restore, capacity and full production retention readiness gates remain Task32. Acceptance tests use disposable PostgreSQL schemas, local archive files and the isolated `analytics-test-task27` Compose project only.

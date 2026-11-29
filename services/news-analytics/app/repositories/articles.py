@@ -9,7 +9,7 @@ from sqlalchemy import BigInteger, cast, select, update, func, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.normalization import Transport, decode, normalize, preview, utc
+from app.domain.normalization import ImportTransport, Transport, decode, normalize, preview, utc
 from app.models import articles as tables
 
 
@@ -40,13 +40,13 @@ class ArticleRepository:
         self.session = session
 
     async def ingest(self, wire: bytes, transport: Transport, *, received_at: datetime,
-                     origin: str = "raw") -> IngestOutcome:
+                     origin: str = "raw", import_kind: str | None = None) -> IngestOutcome:
         """Own and commit one receipt transaction (including durable quarantine)."""
         async with self.session.begin():
-            return await self.project(wire, transport, received_at=received_at, origin=origin)
+            return await self.project(wire, transport, received_at=received_at, origin=origin, import_kind=import_kind)
 
     async def project(self, wire: bytes, transport: Transport, *, received_at: datetime,
-                      origin: str = "raw") -> IngestOutcome:
+                      origin: str = "raw", import_kind: str | None = None) -> IngestOutcome:
         """Project inside caller's transaction so consumer offsets can commit atomically.
 
         Caller must begin a transaction and commit/rollback it. This method never
@@ -58,6 +58,10 @@ class ArticleRepository:
             raise ValueError("wire_requires_bytes")
         if origin not in ("raw", "enriched", "import"):
             raise ValueError("invalid_origin")
+        if origin == "import" and (not isinstance(transport, ImportTransport) or import_kind not in ("raw", "enriched") or transport.kind != import_kind):
+            raise ValueError("explicit_import_transport_and_kind_required")
+        if origin != "import" and isinstance(transport, ImportTransport):
+            raise ValueError("import_transport_origin_required")
         received_at = utc(received_at)
         kafka_timestamp = utc(transport.kafka_timestamp) if transport.kafka_timestamp else None
         receipt_id = transport.receipt_id
@@ -66,7 +70,7 @@ class ArticleRepository:
         reason = None
         try:
             value = decode(wire)
-            normalized = normalize(value, transport, received_at, origin, digest)
+            normalized = normalize(value, transport, received_at, origin, digest, import_kind=import_kind)
         except ValidationError:
             reason = "invalid_article_schema"
         except (ValueError, RecursionError, OverflowError):
@@ -74,7 +78,8 @@ class ArticleRepository:
         receipt = dict(id=receipt_id, cluster_generation=transport.cluster_generation,
                        topic=transport.topic, partition=transport.partition, offset=transport.offset,
                        kafka_timestamp=kafka_timestamp, received_at=received_at, payload_hash=digest,
-                       payload_json=value if normalized else None, origin=origin)
+                       payload_json=value if normalized else None, origin=origin,
+                       import_provenance=transport.provenance if origin == "import" else None)
         inserted = await self.session.scalar(insert(tables.ingest_receipts).values(**receipt)
             .on_conflict_do_nothing().returning(tables.ingest_receipts.c.id))
         if inserted is None:
@@ -202,14 +207,16 @@ async def backfill_receipt_links(session: AsyncSession, *, limit: int = 200, aft
             continue
         try:
             value = decode(json.dumps(row["payload_json"], ensure_ascii=False, allow_nan=False).encode("utf-8"))
+            provenance = row["import_provenance"] or {}
+            transport = (ImportTransport(provenance["file_sha256"],provenance["row"],provenance["kind"],provenance)
+                if row["origin"] == "import" else Transport(row["cluster_generation"],row["topic"],row["partition"],row["offset"],row["kafka_timestamp"]))
             normalized = normalize(
                 value,
-                Transport(
-                    row["cluster_generation"], row["topic"], row["partition"], row["offset"], row["kafka_timestamp"]
-                ),
+                transport,
                 row["received_at"],
                 row["origin"],
                 row["payload_hash"],
+                import_kind=provenance.get("kind"),
             )
         except (ValidationError, ValueError, TypeError, KeyError, RecursionError, OverflowError):
             continue

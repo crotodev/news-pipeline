@@ -78,6 +78,8 @@ class ArtifactStorage:
             await session.execute(select(func.pg_advisory_xact_lock(220022)))
             owner=await self.locked_job(session,context)
             old=(await session.execute(select(artifacts).where(artifacts.c.id==ident))).mappings().one_or_none()
+            if old is not None and old["metadata"].get("state")=="expired":
+                raise Problem(410,"artifact_expired","Artifact has expired; create a new job")
             if old is not None and old['metadata'].get('state')=='prepared':
                 path=contained(root,old['path_key'])
                 if path.exists() and checksum(path)==old['checksum']:
@@ -87,8 +89,8 @@ class ArtifactStorage:
                 for oldkey in (old['path_key'],old['metadata'].get('temporary_key')):
                     if oldkey:contained(root,oldkey).unlink(missing_ok=True)
                 await session.execute(delete(artifacts).where(artifacts.c.id==ident))
-            total=await session.scalar(select(func.coalesce(func.sum(artifacts.c.byte_count),0)))
-            own=await session.scalar(select(func.coalesce(func.sum(artifacts.c.byte_count),0)).where(artifacts.c.owner_id==owner))
+            total=await session.scalar(select(func.coalesce(func.sum(artifacts.c.byte_count),0)).where(artifacts.c.metadata["state"].as_string()!="expired"))
+            own=await session.scalar(select(func.coalesce(func.sum(artifacts.c.byte_count),0)).where(artifacts.c.owner_id==owner,artifacts.c.metadata["state"].as_string()!="expired"))
             size=self.settings.export_max_bytes
             if total+size>self.settings.artifact_total_quota_bytes or own+size>self.settings.artifact_owner_quota_bytes:
                 raise Problem(429,'artifact_quota','Artifact quota reached')
@@ -131,7 +133,7 @@ class ArtifactStorage:
                     jobs.c.state=='succeeded'))).mappings().one_or_none()
             if row is None:raise Problem(404,'resource_not_found','Resource not found')
             expired=await session.scalar(select(artifacts.c.expires_at<=func.clock_timestamp()).where(artifacts.c.id==ident))
-            if expired:raise Problem(410,'artifact_expired','Artifact has expired')
+            if expired or row['metadata'].get('state')=='expired':raise Problem(410,'artifact_expired','Artifact has expired')
             item=dict(row)
         path=contained(self.root(),item['path_key'])
         if not path.exists() or path.stat().st_size!=item['byte_count'] or checksum(path)!=item['checksum']:
@@ -139,15 +141,13 @@ class ArtifactStorage:
         return item,path
 
     async def purge(self):
-        """Operator CLI cleanup: expired terminal artifacts only, never active work."""
+        """Explicit operator cleanup preserves identities and expiry explanations."""
+        from app.jobs.retention import expire_artifacts
+        from app.auth.audit import record_audit
         async with self.factory() as session,session.begin():
             await session.execute(select(func.pg_advisory_xact_lock(220022)))
-            rows=(await session.execute(select(artifacts).join(jobs,jobs.c.id==artifacts.c.job_id)
-                .where(artifacts.c.expires_at<func.clock_timestamp(),jobs.c.state.not_in(['queued','running']))
-                .limit(1000).with_for_update(of=jobs))).mappings().all()
-            for row in rows:
-                await session.execute(update(jobs).where(jobs.c.artifact_id==row['id']).values(artifact_id=None))
-                contained(self.root(),row['path_key']).unlink(missing_ok=True)
-                if row['metadata'].get('temporary_key'):contained(self.root(),row['metadata']['temporary_key']).unlink(missing_ok=True)
-                await session.execute(delete(artifacts).where(artifacts.c.id==row['id']))
-            return len(rows)
+            count=await expire_artifacts(session,self.root(),1000)
+            if count:
+                await record_audit(session,actor_id=None,action='retention.expire_artifacts',target='artifacts',
+                    request_id='operator-purge',after={'expired':count})
+            return count

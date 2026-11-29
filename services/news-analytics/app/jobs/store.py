@@ -362,7 +362,8 @@ class JobStore:
             code = None if state=='cancelled' else 'handler_unsupported' if unsupported else 'handler_failed' if outcome=='failed' else None
             row = (await session.execute(update(jobs).where(*fence(lease)).values(state=state,
                 lease_owner=None,lease_expires_at=None,error_code=code,
-                artifact_id=artifact_id if state=='succeeded' else None,result=result or {},
+                artifact_id=artifact_id if state=='succeeded' else None,
+                result=(row["result"] if result is None and lease.kind in (JobKind.IMPORT,JobKind.RETENTION) else result or {}),
                 updated_at=func.clock_timestamp()).returning(*JOB_FIELDS))).mappings().one_or_none()
             if row is None:
                 return False

@@ -3951,6 +3951,20 @@
       },
       "DatasetCoverage": {
         "properties": {
+          "imports": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Imports",
+            "type": "array"
+          },
+          "imports_truncated": {
+            "default": false,
+            "title": "Imports Truncated",
+            "type": "boolean"
+          },
           "partitions": {
             "items": {
               "additionalProperties": true,
@@ -3967,6 +3981,12 @@
           "receipt_links": {
             "title": "Receipt Links",
             "type": "string"
+          },
+          "retention": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Retention",
+            "type": "object"
           },
           "status": {
             "enum": [
@@ -4963,6 +4983,73 @@
         "title": "HeartbeatResponse",
         "type": "object"
       },
+      "HistoryPage": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "coverage": {
+            "additionalProperties": true,
+            "title": "Coverage",
+            "type": "object"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "request_id",
+          "as_of",
+          "observed_at",
+          "coverage",
+          "warnings",
+          "items",
+          "next_cursor"
+        ],
+        "title": "HistoryPage",
+        "type": "object"
+      },
       "IdentityResponse": {
         "properties": {
           "csrf_token": {
@@ -4996,6 +5083,22 @@
           "csrf_token"
         ],
         "title": "IdentityResponse",
+        "type": "object"
+      },
+      "ImportRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "catalog_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Catalog Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "catalog_id"
+        ],
+        "title": "ImportRequest",
         "type": "object"
       },
       "IncidentEventItem": {
@@ -7443,6 +7546,12 @@
           "data"
         ],
         "title": "ReportWidgetSnapshot",
+        "type": "object"
+      },
+      "RetentionPayload": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "RetentionPayload",
         "type": "object"
       },
       "RetryRequest": {
@@ -11512,6 +11621,81 @@
         "summary": "Create Export"
       }
     },
+    "/api/v1/imports/catalog": {
+      "get": {
+        "operationId": "catalog_api_v1_imports_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Catalog"
+      }
+    },
+    "/api/v1/imports/coverage": {
+      "get": {
+        "operationId": "import_coverage_api_v1_imports_coverage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 8192,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Coverage"
+      }
+    },
     "/api/v1/incidents": {
       "get": {
         "operationId": "list_incidents_api_v1_incidents_get",
@@ -13212,6 +13396,57 @@
         "summary": "Pause Schedule"
       }
     },
+    "/api/v1/operations/imports": {
+      "post": {
+        "operationId": "create_import_api_v1_operations_imports_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Import"
+      }
+    },
     "/api/v1/operations/metrics/{name}": {
       "get": {
         "operationId": "metrics_api_v1_operations_metrics__name__get",
@@ -13533,6 +13768,57 @@
           }
         },
         "summary": "Outcomes"
+      }
+    },
+    "/api/v1/operations/retention": {
+      "post": {
+        "operationId": "create_retention_api_v1_operations_retention_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetentionPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Retention"
       }
     },
     "/api/v1/overview": {
@@ -13903,6 +14189,65 @@
         "summary": "Run Report"
       }
     },
+    "/api/v1/retention/snapshots": {
+      "get": {
+        "operationId": "snapshots_api_v1_retention_snapshots_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 8192,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Snapshots"
+      }
+    },
     "/api/v1/reviews": {
       "get": {
         "operationId": "history_api_v1_reviews_get",
@@ -14198,6 +14543,22 @@
           }
         },
         "summary": "Pause Schedule"
+      }
+    },
+    "/api/v1/settings/retention": {
+      "get": {
+        "operationId": "retention_policy_api_v1_settings_retention_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Retention Policy"
       }
     },
     "/api/v1/silences": {

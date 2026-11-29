@@ -17,6 +17,9 @@ export const response = {
   observed_at: null,
   request_id: "test",
   coverage: {
+    imports: [],
+    imports_truncated: false,
+    retention: {},
     status: "unknown",
     provenance: "partial",
     receipt_links: "unknown",
@@ -70,6 +73,9 @@ export const response = {
       sample_count: 0,
       eligible_count: 0,
       coverage: {
+        imports: [],
+        imports_truncated: false,
+        retention: {},
         status: "unknown",
         provenance: "partial",
         receipt_links: "unknown",
@@ -86,6 +92,9 @@ export const response = {
       sample_count: 0,
       eligible_count: 0,
       coverage: {
+        imports: [],
+        imports_truncated: false,
+        retention: {},
         status: "unknown",
         provenance: "partial",
         receipt_links: "unknown",

@@ -144,6 +144,8 @@ def article_rows(grain: str, *, body: bool = False):
             "kafka_timestamp",
             receipt.c.kafka_timestamp,
         )
+        transport = case((receipt.c.cluster_generation.is_(None), literal(None,type_=JSONB)),else_=transport)
+        flags = flags.op("||")(case((receipt.c.payload_expired_at.is_not(None),literal(["payload_expired"],type_=JSONB)),else_=literal([],type_=JSONB)))
         attempt_outcome = attempt.c.outcome
         attempt_inferred_at = attempt.c.inferred_at
         result_selection = case(
@@ -260,7 +262,7 @@ async def set_query_timeout(session, milliseconds: int):
 
 
 async def dataset_state(session):
-    tables = (t.ingest_receipts, t.article_revisions, t.article_latest, t.inference_results, t.consumer_coverage)
+    tables = (t.ingest_receipts, t.article_revisions, t.article_latest, t.inference_results, t.consumer_coverage, t.import_manifests)
     state = (
         await session.execute(
             select(
@@ -306,7 +308,18 @@ async def dataset_state(session):
         "provenance": "partial",
         "receipt_links": "unresolved_legacy_receipts_may_remain",
     }
+    imports = (await session.execute(select(t.import_manifests.c.id,t.import_manifests.c.status,t.import_manifests.c.coverage)
+        .order_by(t.import_manifests.c.id).limit(201))).mappings().all()
+    expired = (await session.execute(select(func.min(t.ingest_receipts.c.received_at),func.max(t.ingest_receipts.c.received_at))
+        .where(t.ingest_receipts.c.payload_expired_at.is_not(None)))).one()
+    coverage["imports"] = [dict(row) for row in imports[:200]]
+    coverage["imports_truncated"] = len(imports)>200
+    coverage["retention"] = {"raw_payload_earliest_expired":expired[0],"raw_payload_latest_expired":expired[1],
+        "article_rows":"retained","article_bodies":"retained","aggregate_semantics":"snapshot_counts_only"}
     warnings = ["provenance_incomplete"]
+    if expired[0] is not None:warnings.append("raw_payload_expired_replay_unavailable")
+    if any(row["status"]!="completed" or row["coverage"].get("partial",True) for row in imports) or len(imports)>200:
+        warnings.append("import_coverage_partial")
     if status != "complete":
         warnings.append("coverage_" + status)
     return watermark, observed, coverage, warnings
