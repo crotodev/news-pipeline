@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select,update,func
 from sqlalchemy.dialects.postgresql import insert
 from app.domain.identity import stable_id
+from app.domain.llm_analysis import decode_analysis_json
 from app.domain.normalization import ImportTransport, timestamp, _object, _constant
 from app.models.articles import import_manifests
 from app.repositories.articles import ArticleRepository
@@ -151,10 +152,20 @@ def read_chunk(settings,entry,archive,cursor,limit):
                 for index,row in enumerate(batch.to_pylist(maps_as_pydicts='strict')):
                     number=skipped+index
                     if number<cursor-start:continue
-                    for key in ('_pipeline','llm_analysis'):
-                        if isinstance(row.get(key),str):
-                            try:row[key]=json.loads(row[key])
-                            except ValueError:pass  # Shared validation quarantines invalid source values.
+                    if isinstance(row.get('_pipeline'), str):
+                        try:
+                            row['_pipeline'] = json.loads(row['_pipeline'])
+                        except ValueError:
+                            pass  # Shared validation quarantines invalid source metadata.
+                    if isinstance(row.get('llm_analysis'), str):
+                        try:
+                            analysis = decode_analysis_json(row['llm_analysis'])
+                        except ValueError:
+                            pass  # Keep invalid or over-limit optional output as retained text.
+                        else:
+                            # Keep the established archive representation for objects.
+                            if isinstance(analysis, dict):
+                                row['llm_analysis'] = analysis
                     wire=json.dumps(row,ensure_ascii=False,separators=(',',':'),allow_nan=False,default=json_datetime).encode()
                     result.append((file,number,wire,json.loads(wire)))
                     if len(result)==limit:break

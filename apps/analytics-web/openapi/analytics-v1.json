@@ -1474,6 +1474,9 @@
             ],
             "title": "Inference Provenance"
           },
+          "llm_analysis": {
+            "$ref": "#/components/schemas/LlmAnalysisDetail"
+          },
           "model_version_ids": {
             "anyOf": [
               {
@@ -1752,7 +1755,8 @@
           "quality_flags",
           "provenance",
           "inference_provenance",
-          "text"
+          "text",
+          "llm_analysis"
         ],
         "title": "ArticleDetailItem",
         "type": "object"
@@ -5508,6 +5512,182 @@
           "stopwords"
         ],
         "title": "LexicalPolicy",
+        "type": "object"
+      },
+      "LlmAnalysisContent": {
+        "properties": {
+          "caveats": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Caveats",
+            "type": "array"
+          },
+          "entities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
+          "key_points": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Key Points",
+            "type": "array"
+          },
+          "sentiment": {
+            "title": "Sentiment",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "key_points",
+          "entities",
+          "sentiment",
+          "caveats"
+        ],
+        "title": "LlmAnalysisContent",
+        "type": "object"
+      },
+      "LlmAnalysisDetail": {
+        "properties": {
+          "analysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LlmAnalysisContent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LlmAnalysisEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inferred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inferred At"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "raw_analysis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Analysis"
+          },
+          "schema_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema Version"
+          },
+          "status": {
+            "enum": [
+              "available",
+              "unavailable",
+              "disabled",
+              "expired",
+              "error",
+              "malformed",
+              "unknown_version",
+              "too_large"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "LlmAnalysisDetail",
+        "type": "object"
+      },
+      "LlmAnalysisEvidence": {
+        "properties": {
+          "origin": {
+            "enum": [
+              "enriched",
+              "import"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "processing_id": {
+            "title": "Processing Id",
+            "type": "string"
+          },
+          "receipt_id": {
+            "title": "Receipt Id",
+            "type": "string"
+          },
+          "revision_id": {
+            "title": "Revision Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision_id",
+          "processing_id",
+          "receipt_id",
+          "origin"
+        ],
+        "title": "LlmAnalysisEvidence",
         "type": "object"
       },
       "LoginRequest": {

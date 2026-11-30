@@ -45,6 +45,7 @@ export interface Capabilities {
   supported_fields: string[];
   unavailable_features: string[];
   integrations: string[];
+  llm_analysis?: "retained_article_detail";
 }
 export class ApiProblem extends Error {
   constructor(public readonly problem: Partial<Problem> & { status: number }) {
@@ -192,6 +193,11 @@ export class ApiClient {
       )
         throw new Error("Capability response is invalid.");
     if (data.auth_mode !== "local" && data.auth_mode !== "oidc")
+      throw new Error("Capability response is invalid.");
+    if (
+      data.llm_analysis !== undefined &&
+      data.llm_analysis !== "retained_article_detail"
+    )
       throw new Error("Capability response is invalid.");
     return data as unknown as Capabilities;
   }

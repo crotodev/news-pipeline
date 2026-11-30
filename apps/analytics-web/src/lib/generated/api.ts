@@ -1866,6 +1866,7 @@ export interface components {
             inference_provenance: {
                 [key: string]: unknown;
             } | null;
+            llm_analysis: components["schemas"]["LlmAnalysisDetail"];
             /** Model Version Ids */
             model_version_ids: {
                 [key: string]: string | null;
@@ -3358,6 +3359,53 @@ export interface components {
              * @constant
              */
             version: "title-ascii-v1";
+        };
+        /** LlmAnalysisContent */
+        LlmAnalysisContent: {
+            /** Caveats */
+            caveats: string[];
+            /** Entities */
+            entities: string[];
+            /** Key Points */
+            key_points: string[];
+            /** Sentiment */
+            sentiment: string;
+            /** Summary */
+            summary: string;
+        };
+        /** LlmAnalysisDetail */
+        LlmAnalysisDetail: {
+            analysis?: components["schemas"]["LlmAnalysisContent"] | null;
+            /** Error */
+            error?: string | null;
+            evidence?: components["schemas"]["LlmAnalysisEvidence"] | null;
+            /** Inferred At */
+            inferred_at?: string | null;
+            /** Model */
+            model?: string | null;
+            /** Raw Analysis */
+            raw_analysis?: string | null;
+            /** Schema Version */
+            schema_version?: number | string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "available" | "unavailable" | "disabled" | "expired" | "error" | "malformed" | "unknown_version" | "too_large";
+        };
+        /** LlmAnalysisEvidence */
+        LlmAnalysisEvidence: {
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "enriched" | "import";
+            /** Processing Id */
+            processing_id: string;
+            /** Receipt Id */
+            receipt_id: string;
+            /** Revision Id */
+            revision_id: string;
         };
         /** LoginRequest */
         LoginRequest: {

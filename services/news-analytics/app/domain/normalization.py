@@ -221,7 +221,9 @@ def normalize(value: dict, transport: Transport, received_at: datetime, origin: 
                       sentiment_score=sentiment_score, category_label=labels["category"],
                       category_score=category_score, inferred_at=inferred_at, errors=errors,
                       llm_json=value.get("llm_analysis"), result_order=result_order,
-                      provenance={"quality_flags": sorted(set(flags)), "pipeline": meta, **({"import": transport.provenance} if origin == "import" else {})})
+                      provenance={"quality_flags": sorted(set(flags)), "pipeline": meta,
+                                  "result_receipt_id": transport.receipt_id,
+                                  **({"import": transport.provenance} if origin == "import" else {})})
         attempt = dict(id=transport.receipt_id, processing_id=pid, outcome=outcome,
                        inferred_at=inferred_at, result_order=result_order,
                        quality_flags=sorted(set(flags)))

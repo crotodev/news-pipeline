@@ -15,6 +15,7 @@ async def capabilities(request: Request, principal: Principal = Depends(require_
         auth_mode=settings.auth_mode,
         permissions=list(ROLE_PERMISSIONS[principal.role]),
         integrations=[],
+        llm_analysis="retained_article_detail",
         managed_crawls_configured=bool(settings.crawl_workers),
         supported_fields=["from" if field == "from_" else field for field in ArticleFilters.model_fields],
         article_grains=["latest_article", "revision", "receipt"],

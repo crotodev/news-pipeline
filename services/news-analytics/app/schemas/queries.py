@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.domain.llm_analysis import LlmAnalysisDetail
 from app.schemas.cohorts import CohortPredicate, validate_cohort_size
 
 Grain = Literal["latest_article", "revision", "receipt"]
@@ -145,6 +146,7 @@ class ArticleItem(BaseModel):
 
 class ArticleDetailItem(ArticleItem):
     text: str | None
+    llm_analysis: LlmAnalysisDetail
 
 
 class DatasetCoverage(BaseModel):

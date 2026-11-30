@@ -7,6 +7,7 @@ import { formatInstant } from "../../lib/filters";
 import { DataState } from "../../components/DataState";
 import { RevisionList } from "./RevisionList";
 import { LineageTimeline } from "./LineageTimeline";
+import { LlmAnalysisPanel } from "./LlmAnalysisPanel";
 import { Annotations } from "../workspace/Annotations";
 const tabs = [
   "Body",
@@ -239,6 +240,10 @@ export function ArticleDrawer({
                       </pre>
                     </>
                   )}
+                  <LlmAnalysisPanel
+                    analysis={item.llm_analysis}
+                    timezone={timezone}
+                  />
                 </>
               )}
               {tab === "JSON" && (

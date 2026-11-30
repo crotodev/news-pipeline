@@ -331,6 +331,20 @@
 .model-output dd {
   margin: 0;
 }
+.llm-analysis {
+  border-top: 1px solid var(--line);
+  margin-top: 24px;
+  padding-top: 4px;
+  overflow-wrap: anywhere;
+}
+.llm-analysis h4 {
+  margin-bottom: 6px;
+}
+.llm-analysis p,
+.llm-analysis ul {
+  margin-top: 0;
+  white-space: pre-wrap;
+}
 .revision-list,
 .lineage-list {
   list-style: none;

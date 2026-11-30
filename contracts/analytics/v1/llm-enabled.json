@@ -36,7 +36,7 @@
   "category_score": 0.8,
   "category_inferred_at": "2026-10-17T12:00:02Z",
   "category_error": null,
-  "llm_analysis": "The article reports a science update.",
+  "llm_analysis": "{\"summary\":\"The article reports a science update.\",\"key_points\":[\"A science update was reported.\"],\"entities\":[],\"sentiment\":\"neutral\",\"caveats\":[\"The retained article provides limited detail.\"]}",
   "llm_model": "llama3.2:3b@sha256:actual-model-digest",
   "llm_inferred_at": "2026-10-17T12:00:03Z",
   "llm_error": null

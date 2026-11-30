@@ -4,6 +4,9 @@ import hashlib
 from datetime import datetime, timezone
 from sqlalchemy import and_, or_, select, func, literal, true, exists, cast, case, Text
 from sqlalchemy.dialects.postgresql import JSONB, REGCONFIG
+from app.domain.llm_analysis import (
+    LLM_FIELD_BYTE_LIMITS, LlmAnalysisDetail, LlmAnalysisEvidence, read_llm_analysis,
+)
 from app.models import articles as t
 from app.schemas.queries import ArticleFilters, ArticlePage
 from app.queries.cursors import CursorCodec, InvalidCursor
@@ -194,7 +197,11 @@ def article_rows(grain: str, *, body: bool = False):
         rev.c.search_vector,
     ]
     if body:
-        columns.append(rev.c.text)
+        columns.extend((
+            rev.c.text,
+            result.c.result_order.label("_result_order"),
+            result.c.input_event_id.label("_result_input_event"),
+        ))
     statement = select(*columns).select_from(base)
     if grain == "receipt":
         statement = statement.where(receipt.c.origin.in_(["raw", "enriched", "import"]))
@@ -417,6 +424,86 @@ async def query_articles(
     )
 
 
+def _analysis_receipt_id(rows, grain: str):
+    receipt, attempt = t.ingest_receipts, t.inference_attempts
+    matching = (
+        select(receipt.c.id)
+        .select_from(receipt.join(attempt, attempt.c.id == receipt.c.id))
+        .where(
+            attempt.c.processing_id == rows.c.result_id,
+            receipt.c.revision_id == rows.c.revision_id,
+            receipt.c.origin.in_(["enriched", "import"]),
+        )
+        .correlate(rows)
+    )
+    if grain == "receipt":
+        return matching.where(receipt.c.id == rows.c.receipt_id).scalar_subquery()
+
+    pin = rows.c.inference_provenance["result_receipt_id"].astext
+    # The retained candidate must describe the exact winning payload. Historical
+    # rows have no pin, so equivalent but ambiguous receipt identities stay unknown.
+    candidates = matching.where(
+        attempt.c.result_order == rows.c._result_order,
+        receipt.c.payload_hash == rows.c._result_order[2].astext,
+        or_(rows.c._result_input_event.is_(None), receipt.c.observation_id == rows.c._result_input_event),
+        or_(pin.is_(None), receipt.c.id == pin),
+    ).limit(2).subquery("matching_analysis_receipts")
+    return select(func.min(candidates.c.id)).having(func.count() == 1).scalar_subquery()
+
+
+def _with_llm_evidence(statement, grain: str):
+    rows = statement.subquery("selected_article")
+    receipt = t.ingest_receipts.alias("analysis_evidence")
+    columns = [
+        receipt.c.id.label("_analysis_receipt_id"),
+        receipt.c.origin.label("_analysis_origin"),
+        receipt.c.payload_expired_at.label("_analysis_expired_at"),
+    ]
+    oversized = []
+    for name, limit in LLM_FIELD_BYTE_LIMITS.items():
+        value = receipt.c.payload_json[name]
+        kind = func.jsonb_typeof(value)
+        supported = kind == "string"
+        if name == "llm_analysis":
+            # Historical archive jobs decoded the streamer's JSON string.
+            # Read the stored JSON text even for values failing the analysis schema.
+            supported = or_(supported, and_(
+                receipt.c.origin == "import", kind.in_(["object", "array", "number", "boolean"]),
+            ))
+        size = func.octet_length(value.astext)
+        columns.extend((
+            kind.label(f"_{name}_kind"),
+            case((and_(supported, size <= limit), value.astext)).label(f"_{name}_value"),
+        ))
+        oversized.append(and_(supported, size > limit))
+    columns.append(or_(*oversized).label("_analysis_oversized"))
+    return select(rows, *columns).select_from(
+        rows.outerjoin(receipt, receipt.c.id == _analysis_receipt_id(rows, grain))
+    )
+
+
+def _llm_detail(row) -> LlmAnalysisDetail:
+    receipt_id = row["_analysis_receipt_id"]
+    if receipt_id is None:
+        return LlmAnalysisDetail(status="unavailable")
+    evidence = LlmAnalysisEvidence(
+        receipt_id=receipt_id, origin=row["_analysis_origin"], revision_id=row["revision_id"],
+        processing_id=row["result_id"],
+    )
+    if row["_analysis_expired_at"] is not None:
+        return LlmAnalysisDetail(status="expired", evidence=evidence)
+    fields = {}
+    for field in LLM_FIELD_BYTE_LIMITS:
+        kind = row[f"_{field}_kind"]
+        if kind is not None:
+            value = row[f"_{field}_value"]
+            # False is a type mismatch marker for values the bounded SQL read
+            # does not forward. Missing and explicit JSON null remain distinct.
+            fields[field] = None if kind == "null" else value if value is not None else False
+    analysis = read_llm_analysis(fields, oversized=bool(row["_analysis_oversized"]))
+    return analysis.model_copy(update={"evidence": evidence})
+
+
 async def article_detail(session, ident: str, settings, *, body: bool = True):
     try:
         grain, key = ident.split(":", 1)
@@ -426,5 +513,13 @@ async def article_detail(session, ident: str, settings, *, body: bool = True):
         return None
     await set_query_timeout(session, settings.article_timeout_ms)
     rows = article_rows(grain, body=body).subquery("detail")
-    result = (await session.execute(select(rows).where(rows.c.id == ident).limit(1))).mappings().one_or_none()
-    return public_row(result) if result is not None else None
+    statement = select(rows).where(rows.c.id == ident).limit(1)
+    if body:
+        statement = _with_llm_evidence(statement, grain)
+    result = (await session.execute(statement)).mappings().one_or_none()
+    if result is None:
+        return None
+    item = public_row({key: value for key, value in result.items() if not key.startswith("_")})
+    if body:
+        item["llm_analysis"] = _llm_detail(result)
+    return item
