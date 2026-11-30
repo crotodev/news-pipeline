@@ -98,6 +98,8 @@ class Worker:
             outcome='lost'
         except RetryableJobError:
             outcome='retryable'
+        except Problem as error:
+            outcome = 'artifact_expired' if error.code == 'artifact_expired' else 'failed'
         except Exception:
             outcome='failed'
         finally:
@@ -142,5 +144,5 @@ class Worker:
             confirmed=cancellation_confirmed or (outcome=='cancelled' and spec is not None
                 and lease.retry_policy==RetryPolicy.SAFE_REPEAT and spec.retry_policy==RetryPolicy.SAFE_REPEAT)
             await self.store.fail(lease,retryable=outcome=='retryable',unsupported=outcome=='unsupported',
-                cancellation_confirmed=confirmed)
+                cancellation_confirmed=confirmed, artifact_expired=outcome=='artifact_expired')
         return True

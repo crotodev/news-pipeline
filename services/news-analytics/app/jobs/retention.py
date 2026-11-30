@@ -11,7 +11,7 @@ from sqlalchemy.exc import DBAPIError
 from app.jobs.store import jobs,JobStore
 from app.queries.articles import article_rows,dataset_state
 from app.auth.audit import record_audit
-from app.storage.artifacts import artifacts,contained
+from app.storage.artifacts import artifacts, artifact_extension, owned_paths
 
 DEFINITION='canonical-article-count-received-day-snapshot-v1'
 
@@ -58,18 +58,14 @@ async def materialize_day(session,day,watermark,observed,cutoff):
 
 async def expire_artifacts(session,root,limit,context=None):
     """Exact owned terminal artifacts only; FK identities and explanatory metadata survive."""
-    rows=(await session.execute(select(artifacts).join(jobs,jobs.c.id==artifacts.c.job_id).where(
+    rows=(await session.execute(select(artifacts, jobs.c.kind.label('job_kind'), jobs.c.payload.label('job_payload')).join(jobs,jobs.c.id==artifacts.c.job_id).where(
         artifacts.c.expires_at<func.clock_timestamp(),jobs.c.state.in_(['succeeded','failed','cancelled','interrupted']),
         artifacts.c.metadata['state'].as_string()!='expired').order_by(artifacts.c.expires_at,artifacts.c.id)
         .limit(limit).with_for_update(of=[jobs,artifacts]))).mappings().all()
     for row in rows:
         if context is not None:await context.lock_effect(session)
         # Validate every target before any effect. No directory/glob deletion.
-        keys=[row['path_key']]
-        if row['metadata'].get('temporary_key'):keys.append(row['metadata']['temporary_key'])
-        if any(not isinstance(key,str) or key.split('.')[0]!=row['id'] for key in keys):
-            raise ValueError('Artifact identity does not own its path')
-        paths=[contained(root,key) for key in keys]
+        paths = owned_paths(root, row, artifact_extension(row['job_kind'], row['job_payload']))
         for path in paths:path.unlink(missing_ok=True)
         now=await session.scalar(select(func.clock_timestamp()))
         await session.execute(update(artifacts).where(artifacts.c.id==row['id']).values(

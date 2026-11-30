@@ -118,14 +118,18 @@ class ArticleRepository:
         else:
             if existing["revision_id"] != revision["id"]:
                 raise ValueError("event_revision_conflict")
-            # Raw metadata always supersedes enriched placeholders. Until raw
-            # arrives, choose a canonical placeholder independent of delivery order.
-            # Repeat enriched attempts can never remove authoritative raw linkage.
-            if observation["raw_receipt_id"] is not None:
-                replace = (existing["raw_receipt_id"] is None or
-                           observation["raw_receipt_id"] < existing["raw_receipt_id"])
+            # Physical raw receipts supersede archive raw receipts, which in turn
+            # supersede enriched placeholders. Keep the stable ID tie-breaker.
+            current_raw = observation["raw_receipt_id"]
+            prior_raw = existing["raw_receipt_id"]
+            if current_raw is not None and prior_raw is not None:
+                receipts = tables.ingest_receipts
+                prior_origin = await self.session.scalar(select(receipts.c.origin).where(receipts.c.id == prior_raw))
+                replace = (origin != "raw", current_raw) < (prior_origin != "raw", prior_raw)
+            elif current_raw is not None:
+                replace = True
             else:
-                replace = (existing["raw_receipt_id"] is None and
+                replace = (prior_raw is None and
                            _placeholder_order(observation) > _placeholder_order(existing))
             if replace:
                 await self.session.execute(update(tables.article_observations)

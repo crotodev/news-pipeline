@@ -12,6 +12,7 @@ from uuid import uuid5,NAMESPACE_URL
 from sqlalchemy import Table,Column,Text,BigInteger,DateTime,select,func,delete,update
 from sqlalchemy.dialects.postgresql import JSONB
 from app.models.articles import metadata
+from app.jobs.handlers import JobKind
 from app.jobs.store import jobs,fence
 from app.jobs.worker import LeaseLost,JobCancelled
 from app.api.problems import Problem
@@ -30,6 +31,38 @@ def contained(root,key):
     if path.is_symlink() or path.resolve().parent!=base:
         raise ValueError('Artifact path escapes root')
     return path
+
+
+def artifact_id(job_id):
+    return uuid5(NAMESPACE_URL, 'analytics-artifact:' + job_id).hex
+
+
+def artifact_extension(kind, payload):
+    if kind == JobKind.REPORT:
+        return 'json'
+    if kind == JobKind.EXPORT and isinstance(payload, dict):
+        extension = payload.get('format')
+        if extension in ('csv', 'jsonl', 'parquet'):
+            return extension
+    raise ValueError('Artifact job has no owned format')
+
+
+def owned_paths(root, row, extension):
+    """Resolve every reserved path before the caller performs any file effect."""
+    ident = artifact_id(row['job_id'])
+    final_key = f'{ident}.{extension}'
+    if row['id'] != ident or row['path_key'] != final_key:
+        raise ValueError('Artifact identity does not own its final path')
+    final = contained(root, final_key)
+    metadata = row['metadata']
+    if metadata.get('state') == 'reserved':
+        epoch = metadata.get('epoch')
+        if type(epoch) is not int or epoch < 1 or metadata.get('temporary_key') != f'{ident}.{epoch}.tmp':
+            raise ValueError('Artifact reservation does not own its temporary path')
+        return final, contained(root, metadata['temporary_key'])
+    if metadata.get('state') != 'prepared' or 'temporary_key' in metadata:
+        raise ValueError('Artifact metadata does not describe owned files')
+    return (final,)
 
 
 def checksum(path):
@@ -72,22 +105,26 @@ class ArtifactStorage:
         return row.owner_id
 
     async def reserve(self,context,extension):
-        root=self.root();ident=uuid5(NAMESPACE_URL,'analytics-artifact:'+context.lease.id).hex
+        if extension != artifact_extension(context.lease.kind, context.lease.payload):
+            raise ValueError('Artifact extension does not match its job')
+        root=self.root();ident=artifact_id(context.lease.id)
         key=ident+'.'+extension
         async with self.factory() as session,session.begin():
             await session.execute(select(func.pg_advisory_xact_lock(220022)))
             owner=await self.locked_job(session,context)
-            old=(await session.execute(select(artifacts).where(artifacts.c.id==ident))).mappings().one_or_none()
-            if old is not None and old["metadata"].get("state")=="expired":
-                raise Problem(410,"artifact_expired","Artifact has expired; create a new job")
-            if old is not None and old['metadata'].get('state')=='prepared':
-                path=contained(root,old['path_key'])
-                if path.exists() and checksum(path)==old['checksum']:
-                    return ident,path,None,dict(old['metadata'])
-                raise Problem(503,'artifact_integrity','Stored artifact integrity unavailable')
+            old=(await session.execute(select(artifacts).where(artifacts.c.id==ident).with_for_update())).mappings().one_or_none()
             if old is not None:
-                for oldkey in (old['path_key'],old['metadata'].get('temporary_key')):
-                    if oldkey:contained(root,oldkey).unlink(missing_ok=True)
+                state = old['metadata'].get('state')
+                if state == 'expired' or (state == 'prepared' and old['expires_at'] <= await session.scalar(select(func.clock_timestamp()))):
+                    raise Problem(410, 'artifact_expired', 'Artifact has expired; create a new job')
+                paths = owned_paths(root, old, extension)
+                if state == 'prepared':
+                    path, = paths
+                    if path.exists() and checksum(path)==old['checksum']:
+                        return ident,path,None,dict(old['metadata'])
+                    raise Problem(503,'artifact_integrity','Stored artifact integrity unavailable')
+                for path in paths:
+                    path.unlink(missing_ok=True)
                 await session.execute(delete(artifacts).where(artifacts.c.id==ident))
             total=await session.scalar(select(func.coalesce(func.sum(artifacts.c.byte_count),0)).where(artifacts.c.metadata["state"].as_string()!="expired"))
             own=await session.scalar(select(func.coalesce(func.sum(artifacts.c.byte_count),0)).where(artifacts.c.owner_id==owner,artifacts.c.metadata["state"].as_string()!="expired"))

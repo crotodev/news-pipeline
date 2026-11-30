@@ -92,27 +92,31 @@ async def test_artifact_expiry_preserves_identity_and_containment(auth_env,tmp_p
     from app.jobs.store import jobs
     from app.jobs.worker import Worker
     from sqlalchemy import update,text
-    env=await configured(auth_env,tmp_path)
-    store,ident=await queued(env)
-    await Worker(store,'import').run_once()
-    artifact_id='a'*32;key=artifact_id+'.csv';path=tmp_path/key;path.write_text('fixture')
-    async with env[2]() as session,session.begin():
-        await session.execute(artifacts.insert().values(id=artifact_id,job_id=ident,owner_id='owner',path_key=key,checksum='f'*64,byte_count=7,
-            expires_at=text("clock_timestamp()-interval '1 day'"),metadata={'state':'prepared','format':'csv'}))
-        await session.execute(update(jobs).where(jobs.c.id==ident).values(artifact_id=artifact_id))
-    async with env[2]() as session,session.begin():
+    from test_exports import configure, spec
+
+    _, client, factory, store = await configure(auth_env, tmp_path)
+    queued_export = await client.post('/api/v1/exports', json=spec(), headers={'Idempotency-Key': 'purge'})
+    ident = queued_export.json()['item']['id']
+    assert await Worker(store, 'export').run_once()
+    artifact_id = (await client.get(f'/api/v1/jobs/{ident}')).json()['item']['artifact_id']
+    path = tmp_path / f'{artifact_id}.csv'
+    assert path.is_file()
+    async with factory() as session,session.begin():
+        before = (await session.execute(select(artifacts))).mappings().one()
+        await session.execute(update(artifacts).values(expires_at=text("clock_timestamp()-interval '1 day'")))
+    async with factory() as session,session.begin():
         assert await expire_artifacts(session,tmp_path,1)==1
     assert not path.exists()
-    async with env[2]() as session:
+    async with factory() as session:
         artifact=(await session.execute(select(artifacts))).mappings().one()
-        assert artifact['metadata']['state']=='expired' and artifact['checksum']=='f'*64
+        assert artifact['metadata']['state']=='expired' and artifact['checksum']==before['checksum']
         assert await session.scalar(select(jobs.c.artifact_id).where(jobs.c.id==ident))==artifact_id
     outside=tmp_path.parent/'outside.csv';outside.write_text('must survive')
     path.symlink_to(outside)
-    async with env[2]() as session,session.begin():
-        await session.execute(update(artifacts).values(metadata={'state':'prepared'}))
+    async with factory() as session,session.begin():
+        await session.execute(update(artifacts).values(metadata=before['metadata']))
     with pytest.raises(ValueError):
-        async with env[2]() as session,session.begin():await expire_artifacts(session,tmp_path,1)
+        async with factory() as session,session.begin():await expire_artifacts(session,tmp_path,1)
     assert outside.read_text()=='must survive'
 
 @pytest.mark.asyncio
@@ -171,27 +175,43 @@ async def test_expiry_cutoff_frozen_replay_and_review_explanation(auth_env,tmp_p
     with pytest.raises(LeaseLost):await run_retention(JobContext(store,stale,30),RetentionPayload(),env[0].state.settings,None)
 
 @pytest.mark.asyncio
-async def test_artifact_expiry_excludes_active_and_mismatched_owned_keys(auth_env,tmp_path):
+@pytest.mark.parametrize('corrupt', ['extension', 'epoch', 'other_id'])
+async def test_artifact_expiry_excludes_active_and_mismatched_owned_keys(auth_env, tmp_path, corrupt):
     from app.jobs.retention import expire_artifacts
     from app.storage.artifacts import artifacts
-    from app.jobs.store import jobs
-    from app.jobs.worker import Worker
+    from app.jobs.worker import JobContext
     from sqlalchemy import update,text
-    env=await configured(auth_env,tmp_path)
-    store,ident=await queued(env)
-    artifact_id='a'*32;key=artifact_id+'.csv';target=tmp_path/key;target.write_text('active')
-    async with env[2]() as session,session.begin():
-        await session.execute(artifacts.insert().values(id=artifact_id,job_id=ident,owner_id='owner',path_key=key,checksum='f'*64,byte_count=6,
-            expires_at=text("clock_timestamp()-interval '1 day'"),metadata={'state':'reserved'}))
+    from test_exports import configure, spec
+
+    app, client, factory, store = await configure(auth_env, tmp_path)
+    response = await client.post('/api/v1/exports', json=spec(), headers={'Idempotency-Key': 'retention-keys'})
+    assert response.status_code == 200
+    lease = await store.claim('reserve')
+    ident, final, temporary, _ = await app.state.artifact_storage.reserve(JobContext(store, lease, 30), 'csv')
+    final.write_text('original final')
+    temporary.write_text('original temp')
+    async with factory() as session,session.begin():
+        await session.execute(update(artifacts).values(expires_at=text("clock_timestamp()-interval '1 day'")))
         assert await expire_artifacts(session,tmp_path,100)==0
-    assert target.exists()
-    await Worker(store,'import').run_once()
-    unrelated=tmp_path/('b'*32+'.csv');unrelated.write_text('unrelated owner')
-    async with env[2]() as session,session.begin():
-        await session.execute(update(artifacts).values(path_key=unrelated.name))
+    assert await store.fail(lease)
+    final_key, temporary_key = final.name, temporary.name
+    if corrupt == 'extension':
+        final_key = f'{ident}.json'
+        unrelated = tmp_path / final_key
+    elif corrupt == 'epoch':
+        temporary_key = f'{ident}.{lease.epoch + 1}.tmp'
+        unrelated = tmp_path / temporary_key
+    else:
+        final_key = 'f' * 32 + '.csv'
+        unrelated = tmp_path / final_key
+    unrelated.write_text('unrelated owner')
+    async with factory() as session,session.begin():
+        await session.execute(update(artifacts).values(path_key=final_key, metadata={
+            'state': 'reserved', 'epoch': lease.epoch, 'temporary_key': temporary_key}))
     with pytest.raises(ValueError):
-        async with env[2]() as session,session.begin():await expire_artifacts(session,tmp_path,100)
-    assert unrelated.read_text()=='unrelated owner' and target.exists()
+        async with factory() as session,session.begin():await expire_artifacts(session,tmp_path,100)
+    assert unrelated.read_text() == 'unrelated owner'
+    assert final.read_text() == 'original final' and temporary.read_text() == 'original temp'
 
 @pytest.mark.asyncio
 async def test_retention_api_rejects_caller_policy_and_reports_blocked_details(auth_env):

@@ -5,6 +5,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, inspect, text, select
 from sqlalchemy.exc import IntegrityError
+from test_auth import auth_env, add_user, login
 
 pytestmark = [pytest.mark.integration, pytest.mark.skipif(
     os.getenv("ANALYTICS_INTEGRATION") != "1", reason="requires Compose PostgreSQL")]
@@ -13,6 +14,75 @@ pytestmark = [pytest.mark.integration, pytest.mark.skipif(
 def test_migration_files_are_available():
     from pathlib import Path
     assert Path("migrations/versions/0001_article_projection.py").exists(), "article migration is missing"
+
+
+@pytest.mark.asyncio
+async def test_populated_0006_import_receipt_upgrade_preserves_readable_recorded_evidence(auth_env):
+    import hashlib
+    import json
+    from alembic import command
+    from alembic.config import Config
+    from app.domain.identity import transport_id
+
+    _, client, factory = auth_env
+    ident = transport_id('recorded-generation', 'legacy-import', 2, 42)
+    payload = {'title': 'Archived article', 'text': 'Original body',
+               'url': 'https://example.test', 'source': 'example.test'}
+    wire = json.dumps(payload)
+    digest = hashlib.sha256(wire.encode()).hexdigest()
+    config = Config('alembic.ini')
+
+    def migrate(connection, operation, revision):
+        config.attributes['connection'] = connection
+        operation(config, revision)
+
+    async with factory() as session, session.begin():
+        connection = await session.connection()
+        await connection.run_sync(migrate, command.downgrade, '0006_replay_previews')
+        await session.execute(text("""
+            INSERT INTO article_revisions(id,url_hash,fingerprint,title,text,url,source,origin,provenance)
+            VALUES ('old-revision','url-hash','body-hash','Archived article','Original body',
+                    'https://example.test','example.test','import','{"original":"revision evidence"}')
+        """))
+        await session.execute(text("""
+            INSERT INTO article_observations(event_id,revision_id,received_at,transport_order,ordering_key,quality_flags)
+            VALUES ('old-observation','old-revision','2026-10-17T12:00:00Z',
+                    '["recorded-generation","legacy-import",2,42]','[]','["source_transport_fallback"]')
+        """))
+        await session.execute(text("""
+            INSERT INTO ingest_receipts(id,cluster_generation,topic,partition,"offset",kafka_timestamp,
+                                        received_at,payload_hash,payload_json,origin,revision_id,observation_id)
+            VALUES (:id,'recorded-generation','legacy-import',2,42,'2026-10-17T11:00:00Z',
+                    '2026-10-17T12:00:00Z',:digest,CAST(:wire AS jsonb),
+                    'import','old-revision','old-observation')
+        """), {'id': ident, 'digest': digest, 'wire': wire})
+        await session.execute(text("UPDATE article_observations SET raw_receipt_id=:id"), {'id': ident})
+
+    async with factory() as session, session.begin():
+        connection = await session.connection()
+        await connection.run_sync(migrate, command.upgrade, 'head')
+        row = (await session.execute(text('SELECT * FROM ingest_receipts'))).mappings().one()
+        assert row['id'] == ident and row['payload_hash'] == digest and row['origin'] == 'import'
+        assert row['revision_id'] == 'old-revision' and row['observation_id'] == 'old-observation'
+        assert row['payload_json'] == payload
+        assert all(row[key] is None for key in ('cluster_generation', 'topic', 'partition', 'offset', 'kafka_timestamp'))
+        evidence = row['import_provenance']['pre_0007_receipt']
+        assert set(evidence) == {'recorded_transport'}
+        assert evidence['recorded_transport'] == {'cluster_generation': 'recorded-generation',
+            'topic': 'legacy-import', 'partition': 2, 'offset': 42, 'kafka_timestamp': '2026-10-17T11:00:00+00:00'}
+        assert await session.scalar(text('SELECT raw_receipt_id FROM article_observations')) == ident
+        with pytest.raises(IntegrityError):
+            async with session.begin_nested():
+                await session.execute(text("UPDATE ingest_receipts SET topic='new-physical-topic'"))
+
+    await add_user(factory, id='reader', role='viewer')
+    await login(client, 'reader@example.test')
+    response = await client.get(f'/api/v1/articles/receipt:{ident}')
+    assert response.status_code == 200, response.text
+    item = response.json()['item']
+    assert item['receipt_id'] == ident and item['receipt_status'] == 'linked' and item['transport'] is None
+    assert item['provenance']['original'] == 'revision evidence'
+    assert item['provenance']['pre_0007_receipt'] == evidence
 
 
 def test_empty_database_upgrade_indexes_constraints_and_populated_upgrade():

@@ -6,6 +6,7 @@ import re
 from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from dataclasses import dataclass
+from functools import partial
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select,update,func
 from sqlalchemy.dialects.postgresql import insert
@@ -118,14 +119,19 @@ def inspect_archive(settings,entry):
     return Archive(stable_id('committed-archive-v1',marker_hash,[(f.relative,f.sha256,f.size) for f in files]),tuple(files),document['rows'],'committed_manifest_verified')
 
 
-def _json(value):
-    if isinstance(value,datetime):return value.isoformat()
+def _json(value, *, assume_utc):
+    if isinstance(value, datetime):
+        # The committed producer sets spark.sql.session.timeZone to UTC.
+        if assume_utc and value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.isoformat()
     raise ValueError('archive_column_type')
 
 
 def read_chunk(settings,entry,archive,cursor,limit):
     """PyArrow batches are bounded; resume skips decoded batches without retaining them."""
     import pyarrow.parquet as pq
+    json_datetime = partial(_json, assume_utc=entry.format == 'committed')
     start=0
     for file in archive.files:
         if cursor>=start+file.rows:
@@ -142,14 +148,14 @@ def read_chunk(settings,entry,archive,cursor,limit):
                 if skipped+batch.num_rows<=cursor-start:
                     skipped+=batch.num_rows
                     continue
-                for index,row in enumerate(batch.to_pylist()):
+                for index,row in enumerate(batch.to_pylist(maps_as_pydicts='strict')):
                     number=skipped+index
                     if number<cursor-start:continue
                     for key in ('_pipeline','llm_analysis'):
                         if isinstance(row.get(key),str):
                             try:row[key]=json.loads(row[key])
                             except ValueError:pass  # Shared validation quarantines invalid source values.
-                    wire=json.dumps(row,ensure_ascii=False,separators=(',',':'),allow_nan=False,default=_json).encode()
+                    wire=json.dumps(row,ensure_ascii=False,separators=(',',':'),allow_nan=False,default=json_datetime).encode()
                     result.append((file,number,wire,json.loads(wire)))
                     if len(result)==limit:break
                 if result:break
@@ -161,10 +167,12 @@ def read_chunk(settings,entry,archive,cursor,limit):
 
 
 async def _locked(session,context,ident):
-    await context.lock_effect(session)
     # Different jobs importing one catalog serialize checkpoints, not only leases.
     await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(ident,27))))
-    return (await session.execute(select(import_manifests).where(import_manifests.c.id==ident).with_for_update())).mappings().one_or_none()
+    prior = (await session.execute(select(import_manifests).where(import_manifests.c.id==ident).with_for_update())).mappings().one_or_none()
+    # Keep the heartbeat free to renew while this attempt waits for the catalog.
+    await context.lock_effect(session)
+    return prior
 
 
 async def _run_import(context,payload,settings):
@@ -188,9 +196,19 @@ async def _run_import(context,payload,settings):
             mismatch=True
         else:
             mismatch=False
-            coverage=prior['coverage'] if prior and prior['file_hash'] else {'catalog_id':payload.catalog_id,'certification':archive.certification,'rows_total':archive.rows,'quarantined':0,'earliest':None,'latest':None,'complete_through':None,'complete_through_scope':'catalog_files_only','received_at':datetime.now(timezone.utc).isoformat(),'partial':True,'error_code':None}
+            coverage = prior['coverage'] if prior else {}
+            # Older attempts could bind the hash but leave placeholder coverage at row zero.
+            if not prior or not prior['file_hash'] or (
+                prior['row_cursor'] == 0 and not {'received_at', 'quarantined'} <= coverage.keys()
+            ):
+                coverage = {
+                    'catalog_id': payload.catalog_id, 'certification': archive.certification,
+                    'rows_total': archive.rows, 'quarantined': 0, 'earliest': None, 'latest': None,
+                    'complete_through': None, 'complete_through_scope': 'catalog_files_only',
+                    'received_at': datetime.now(timezone.utc).isoformat(), 'partial': True, 'error_code': None,
+                }
             await session.execute(insert(import_manifests).values(id=ident,path_id=payload.catalog_id,file_hash=archive.identity,status='running',coverage=coverage)
-                .on_conflict_do_update(index_elements=['id'],set_={'file_hash':archive.identity,'status':'running','updated_at':func.now()}))
+                .on_conflict_do_update(index_elements=['id'],set_={'file_hash':archive.identity,'status':'running','coverage':coverage,'updated_at':func.now()}))
     if mismatch:raise ValueError('archive_content_changed')
     while True:
         await context.checkpoint()
@@ -226,6 +244,9 @@ async def _run_import(context,payload,settings):
             coverage['complete_through']=coverage['latest'] if not coverage['partial'] else None
             await session.execute(update(import_manifests).where(import_manifests.c.id==ident).values(row_cursor=cursor,status='completed' if done else 'running',coverage=coverage,updated_at=func.now()))
             await session.execute(update(jobs).where(jobs.c.id==context.lease.id).values(progress={'rows':cursor,'total':archive.rows,'partial':coverage['partial']},result={'manifest_id':ident},updated_at=func.now()))
+            # The heartbeat cannot renew our locked job row during projection.
+            # Roll back the receipts and checkpoint together if its lease elapsed.
+            await context.lock_effect(session)
         if done:return None
 
 

@@ -111,6 +111,7 @@ def article_rows(grain: str, *, body: bool = False):
     )
     has_error = func.coalesce(result.c.errors, literal({}, type_=JSONB)) != literal({}, type_=JSONB)
     transport = literal(None, type_=JSONB)
+    provenance = rev.c.provenance
     receipt_status = literal("not_applicable")
     attempt_outcome = literal(None)
     attempt_inferred_at = literal(None)
@@ -145,6 +146,10 @@ def article_rows(grain: str, *, body: bool = False):
             receipt.c.kafka_timestamp,
         )
         transport = case((receipt.c.cluster_generation.is_(None), literal(None,type_=JSONB)),else_=transport)
+        legacy_evidence = receipt.c.import_provenance['pre_0007_receipt']
+        provenance = case((legacy_evidence.is_not(None),
+            func.coalesce(provenance, literal({}, type_=JSONB)).op('||')(
+                func.jsonb_build_object('pre_0007_receipt', legacy_evidence))), else_=provenance)
         flags = flags.op("||")(case((receipt.c.payload_expired_at.is_not(None),literal(["payload_expired"],type_=JSONB)),else_=literal([],type_=JSONB)))
         attempt_outcome = attempt.c.outcome
         attempt_inferred_at = attempt.c.inferred_at
@@ -184,7 +189,7 @@ def article_rows(grain: str, *, body: bool = False):
         attempt_inferred_at.label("attempt_inferred_at"),
         result_selection.label("result_selection"),
         flags.label("quality_flags"),
-        rev.c.provenance.label("provenance"),
+        provenance.label("provenance"),
         result.c.provenance.label("inference_provenance"),
         rev.c.search_vector,
     ]

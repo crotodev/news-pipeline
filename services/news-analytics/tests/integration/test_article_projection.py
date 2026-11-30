@@ -75,6 +75,44 @@ def test_projection_repository_is_available():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('archive_first', [False, True])
+async def test_physical_raw_is_authoritative_over_archive_for_same_event(repository, archive_first):
+    from datetime import timedelta
+    from app.domain.normalization import ImportTransport, Transport
+
+    repo, session = repository
+    data = article()
+    event_id = data['_pipeline']['event_id']
+    data['_pipeline'].update(cluster_generation=None, topic=None, partition=None, offset=None)
+    wire = json.dumps(data).encode()
+    live = Transport('physical-generation', 'raw_news', 1, 29, RECEIVED)
+    archive = next(transport for n in range(100) if (transport := ImportTransport(f'{n:064x}', 0, 'raw', {'format': 'legacy'})).receipt_id < live.receipt_id)
+
+    async def deliver_live():
+        return await repo.ingest(wire, live, received_at=RECEIVED, origin='raw')
+
+    async def deliver_archive():
+        return await repo.ingest(wire, archive, received_at=RECEIVED + timedelta(hours=1), origin='import', import_kind='raw')
+
+    sequence = (deliver_archive, deliver_live) if archive_first else (deliver_live, deliver_archive)
+    for deliver in sequence:
+        result = await deliver()
+        assert not result.quarantined and result.event_id == event_id
+
+    observation = (await rows(session, 'article_observations'))[0]
+    assert observation['raw_receipt_id'] == live.receipt_id
+    assert observation['transport_order'] == live.order and observation['received_at'] == RECEIVED
+    assert 'archive_import' not in observation['quality_flags']
+    latest = (await rows(session, 'article_latest'))[0]
+    assert latest['observation_id'] == event_id and latest['ordering_key'] == observation['ordering_key']
+    receipts = {row['id']: row for row in await rows(session, 'ingest_receipts')}
+    assert set(receipts) == {live.receipt_id, archive.receipt_id}
+    assert all(row['observation_id'] == event_id for row in receipts.values())
+    assert receipts[live.receipt_id]['kafka_timestamp'] == RECEIVED
+    assert receipts[archive.receipt_id]['import_provenance'] == {'format': 'legacy'}
+
+
+@pytest.mark.asyncio
 async def test_duplicate_receipt_is_idempotent_but_distinct_receipts_are_retained(repository):
     repo, session = repository
     first = await ingest(repo, article())

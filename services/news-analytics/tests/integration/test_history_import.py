@@ -263,3 +263,130 @@ async def test_arrow_timestamp_coverage_matches_normalized_clock(auth_env,tmp_pa
     assert coverage['earliest']=='2026-10-17T12:00:00+00:00'
     assert coverage['complete_through']==coverage['latest']
     assert not coverage['partial']
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('duplicate_key', [False, True])
+async def test_committed_spark_map_and_utc_timestamps(auth_env, tmp_path, duplicate_key):
+    from hashlib import file_digest
+    from app.config import ImportEntry
+    from app.domain.identity import processing_id
+    from app.jobs.worker import Worker
+    from app.models.articles import article_observations, article_revisions, inference_results, ingest_receipts, quarantine_records
+
+    data = article('enriched-valid.json')
+    scraped = datetime(2026, 10, 17, 12)
+    published = datetime(2026, 10, 17, 11)
+    data.update(scraped_at=scraped, published_at=published)
+    pipeline = data['_pipeline']
+    versions = {**pipeline['model_versions'], 'llm': None}
+    expected_id = processing_id(pipeline['event_id'], pipeline['pipeline_version'], pipeline['preprocessing_version'], versions, pipeline.get('replay_id'))
+    pipeline.update(model_versions=versions, processing_id=expected_id)
+    table = pa.Table.from_pylist([data])
+    index = table.schema.get_field_index('_pipeline')
+    pipeline_type = pa.struct([pa.field(field.name, pa.map_(pa.string(), pa.string())) if field.name == 'model_versions' else field for field in table.schema.field(index).type])
+    pairs = list(versions.items())
+    if duplicate_key:
+        pairs.append(pairs[0])
+    table = table.set_column(index, '_pipeline', pa.array([{**pipeline, 'model_versions': pairs}], type=pipeline_type))
+    env = await configured(auth_env, tmp_path)
+    directory = tmp_path / 'checkpoint_generation=g' / 'batch_id=3' / 'ingest_date=2026-10-17'
+    directory.mkdir(parents=True)
+    path = directory / 'part.parquet'
+    pq.write_table(table, path)
+    with path.open('rb') as stream:
+        digest = file_digest(stream, 'sha256').hexdigest()
+    marker = directory / '_COMMITTED.json'
+    marker.write_text(json.dumps({'schema_version': 1, 'checkpoint_generation': 'g', 'batch_id': 3,
+        'ingest_date': '2026-10-17', 'rows': 1, 'files': [{'path': path.name, 'bytes': path.stat().st_size, 'sha256': digest}]}))
+    env[0].state.settings.import_catalog['legacy'] = ImportEntry(root='archive', path=marker.relative_to(tmp_path).as_posix(), format='committed', kind='enriched')
+    store, _ = await queued(env)
+    await Worker(store, 'spark-map').run_once()
+    item = (await env[1].get('/api/v1/imports/coverage')).json()['items'][0]
+    async with env[2]() as session:
+        if duplicate_key:
+            assert item['status'] == 'failed' and item['coverage']['error_code'] == 'archive_read_failed'
+            assert await session.scalar(select(func.count()).select_from(ingest_receipts)) == 0
+        else:
+            result = (await session.execute(select(inference_results))).mappings().one()
+            assert result['id'] == expected_id and result['model_version_ids'] == versions
+            assert await session.scalar(select(article_revisions.c.published_at)) == published.replace(tzinfo=timezone.utc)
+            assert await session.scalar(select(article_observations.c.scraped_at)) == scraped.replace(tzinfo=timezone.utc)
+            assert await session.scalar(select(func.count()).select_from(quarantine_records)) == 0
+            assert item['status'] == 'completed' and item['coverage']['quarantined'] == 0
+            assert item['coverage']['complete_through'] == '2026-10-17T12:00:00+00:00'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('empty', 'previously_bound'), [(False, False), (True, False), (False, True)])
+async def test_restore_missing_archive_under_same_catalog(auth_env, tmp_path, empty, previously_bound):
+    from app.jobs.imports import inspect_archive
+    from app.jobs.worker import Worker
+    from app.models.articles import import_manifests, ingest_receipts
+
+    env = await configured(auth_env, tmp_path)
+    path = tmp_path / 'legacy.parquet'
+    original = path.read_bytes()
+    path.unlink()
+    store, _ = await queued(env, 'missing')
+    await Worker(store, 'missing').run_once()
+    unavailable = (await env[1].get('/api/v1/imports/coverage')).json()['items'][0]
+    assert unavailable['status'] == 'failed' and unavailable['coverage']['error_code'] == 'archive_unavailable'
+    if empty:
+        pq.write_table(pa.table({'title': pa.array([], type=pa.string())}), path)
+    else:
+        path.write_bytes(original)
+    if previously_bound:
+        # A retry with the old upsert could bind the hash but retain placeholder coverage.
+        settings = env[0].state.settings
+        archive = inspect_archive(settings, settings.import_catalog['legacy'])
+        async with env[2]() as session, session.begin():
+            await session.execute(import_manifests.update().values(file_hash=archive.identity))
+    for key in ('restored', 'repeat'):
+        await queued(env, key)
+        await Worker(store, key).run_once()
+        async with env[2]() as session:
+            checkpoint = (await session.execute(select(import_manifests))).mappings().one()
+            assert checkpoint['status'] == 'completed'
+            assert checkpoint['file_hash'] and checkpoint['row_cursor'] == int(not empty)
+            assert checkpoint['coverage']['quarantined'] == 0 and not checkpoint['coverage']['partial']
+            assert checkpoint['coverage']['error_code'] is None
+            assert await session.scalar(select(func.count()).select_from(ingest_receipts)) == int(not empty)
+
+
+@pytest.mark.asyncio
+async def test_expiry_during_projection_rolls_back_chunk_and_reclaims(auth_env, tmp_path, monkeypatch):
+    from app.jobs.imports import ImportPayload, run_import
+    from app.jobs.store import jobs
+    from app.jobs.worker import JobContext, LeaseLost, Worker
+    from app.models.articles import import_manifests, ingest_receipts
+    from app.repositories.articles import ArticleRepository
+
+    env = await configured(auth_env, tmp_path, [article()], kind='raw')
+    store, job_id = await queued(env)
+    lease = await store.claim('old', lease_seconds=2)
+    handler = store.registry.require(lease.kind)
+    assert await store.prepare_dispatch(lease, handler)
+    real_project = ArticleRepository.project
+    projections = []
+
+    async def slow_projection(repo, *args, **kwargs):
+        projected = await real_project(repo, *args, **kwargs)
+        projections.append(projected.receipt_id)
+        await repo.session.execute(select(func.pg_sleep(2.1)))
+        return projected
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ArticleRepository, 'project', slow_projection)
+        with pytest.raises(LeaseLost):
+            await run_import(JobContext(store, lease, 2), ImportPayload.model_validate(lease.payload), env[0].state.settings)
+    assert len(projections) == 1
+    async with env[2]() as session:
+        assert await session.scalar(select(import_manifests.c.row_cursor)) == 0
+        assert await session.scalar(select(func.count()).select_from(ingest_receipts)) == 0
+        assert await session.scalar(select(jobs.c.progress).where(jobs.c.id == job_id)) == {}
+    assert await Worker(store, 'reclaimed').run_once()
+    async with env[2]() as session:
+        assert await session.scalar(select(import_manifests.c.row_cursor)) == 1
+        assert (await session.execute(select(ingest_receipts.c.id))).scalars().all() == projections
+        assert await session.scalar(select(jobs.c.state).where(jobs.c.id == job_id)) == 'succeeded'

@@ -334,8 +334,10 @@ class JobStore:
             raise ValueError('Artifact identity required')
         return await self._finish(lease,'succeeded',artifact_id=artifact_id)
 
-    async def fail(self, lease: Lease, *, retryable: bool=False, unsupported: bool=False, cancellation_confirmed: bool=False) -> bool:
-        return await self._finish(lease,'failed',retryable=retryable,unsupported=unsupported,cancellation_confirmed=cancellation_confirmed)
+    async def fail(self, lease: Lease, *, retryable: bool=False, unsupported: bool=False,
+                   cancellation_confirmed: bool=False, artifact_expired: bool=False) -> bool:
+        return await self._finish(lease,'failed',retryable=retryable,unsupported=unsupported,
+            cancellation_confirmed=cancellation_confirmed,artifact_expired=artifact_expired)
 
     async def report_crawl(self, lease: Lease, outcome: str) -> bool:
         if lease.kind!=JobKind.CRAWL or outcome not in ('succeeded','failed','cancelled','runtime_limit'):
@@ -343,7 +345,8 @@ class JobStore:
         return await self._finish(lease,'succeeded' if outcome=='succeeded' else 'failed',
             cancellation_confirmed=outcome=='cancelled',result={'worker_outcome':outcome})
 
-    async def _finish(self, lease, outcome, *, artifact_id=None,retryable=False,unsupported=False,cancellation_confirmed=False,result=None):
+    async def _finish(self, lease, outcome, *, artifact_id=None,retryable=False,unsupported=False,
+                      cancellation_confirmed=False,artifact_expired=False,result=None):
         async with self.factory() as session, session.begin():
             row = (await session.execute(select(*JOB_FIELDS).where(*fence(lease)).with_for_update())).mappings().one_or_none()
             if row is None:
@@ -360,6 +363,8 @@ class JobStore:
             else:
                 state='queued' if retryable and row['attempts']<row['max_attempts'] else 'failed'
             code = None if state=='cancelled' else 'handler_unsupported' if unsupported else 'handler_failed' if outcome=='failed' else None
+            if state == 'failed' and artifact_expired:
+                code = 'artifact_expired'
             row = (await session.execute(update(jobs).where(*fence(lease)).values(state=state,
                 lease_owner=None,lease_expires_at=None,error_code=code,
                 artifact_id=artifact_id if state=='succeeded' else None,

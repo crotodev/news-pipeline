@@ -10,8 +10,17 @@ depends_on=None
 def upgrade():
     for name,typ in [('cluster_generation',sa.Text()),('topic',sa.Text()),('partition',sa.Integer()),('offset',sa.BigInteger())]:
         op.alter_column('ingest_receipts',name,existing_type=typ,nullable=True)
-    op.create_check_constraint('ck_receipt_physical_transport','ingest_receipts',"(origin='import' AND cluster_generation IS NULL AND topic IS NULL AND partition IS NULL AND \"offset\" IS NULL AND kafka_timestamp IS NULL) OR (origin<>'import' AND cluster_generation IS NOT NULL AND topic IS NOT NULL AND partition IS NOT NULL AND \"offset\" IS NOT NULL)")
     op.add_column('ingest_receipts',sa.Column('import_provenance',postgresql.JSONB()))
+    op.execute('''
+        UPDATE ingest_receipts
+        SET import_provenance = COALESCE(import_provenance, '{}'::jsonb) || jsonb_build_object(
+                'pre_0007_receipt', jsonb_build_object('recorded_transport', jsonb_build_object(
+                    'cluster_generation', cluster_generation, 'topic', topic, 'partition', partition,
+                    'offset', "offset", 'kafka_timestamp', kafka_timestamp))),
+            cluster_generation = NULL, topic = NULL, partition = NULL, "offset" = NULL, kafka_timestamp = NULL
+        WHERE origin = 'import'
+    ''')
+    op.create_check_constraint('ck_receipt_physical_transport','ingest_receipts',"(origin='import' AND cluster_generation IS NULL AND topic IS NULL AND partition IS NULL AND \"offset\" IS NULL AND kafka_timestamp IS NULL) OR (origin<>'import' AND cluster_generation IS NOT NULL AND topic IS NOT NULL AND partition IS NOT NULL AND \"offset\" IS NOT NULL)")
     op.add_column('ingest_receipts',sa.Column('payload_expired_at',sa.DateTime(timezone=True)))
     op.create_index('ix_receipt_payload_retention','ingest_receipts',['received_at','id'],postgresql_where=sa.text("payload_json IS NOT NULL AND payload_expired_at IS NULL"))
     op.create_index('ix_receipt_payload_expired','ingest_receipts',['received_at'],postgresql_where=sa.text('payload_expired_at IS NOT NULL'))

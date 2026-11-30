@@ -211,6 +211,77 @@ async def test_prepared_crash_recovery_reuses_identical_snapshot(auth_env,tmp_pa
     assert (await client.get('/api/v1/artifacts/'+ident+'/download')).content==before
     assert await jobs.complete(lease,artifact_id=ident) is False
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('corrupt', ['extension', 'epoch', 'other_id'])
+async def test_retry_validates_all_reserved_artifact_keys_before_unlink(auth_env, tmp_path, corrupt):
+    from app.jobs.worker import JobContext
+    from app.storage.artifacts import artifacts
+
+    app, client, factory, jobs = await configure(auth_env, tmp_path)
+    response = await client.post('/api/v1/exports', json=spec(), headers={'Idempotency-Key': 'reserve'})
+    assert response.status_code == 200
+    storage = app.state.artifact_storage
+    lease = await jobs.claim('old')
+    ident, final, temporary, _ = await storage.reserve(JobContext(jobs, lease, 30), 'csv')
+    final.write_text('original final bytes')
+    temporary.write_text('original temporary bytes')
+    final_key, temporary_key = final.name, temporary.name
+    if corrupt == 'extension':
+        final_key = f'{ident}.json'
+        unrelated = tmp_path / final_key
+    elif corrupt == 'epoch':
+        temporary_key = f'{ident}.{lease.epoch + 1}.tmp'
+        unrelated = tmp_path / temporary_key
+    else:
+        temporary_key = 'f' * 32 + f'.{lease.epoch}.tmp'
+        unrelated = tmp_path / temporary_key
+    unrelated.write_text('unrelated bytes')
+    async with factory() as session, session.begin():
+        await session.execute(artifacts.update().values(path_key=final_key, metadata={
+            'state': 'reserved', 'epoch': lease.epoch, 'temporary_key': temporary_key}))
+        await session.execute(text("UPDATE jobs SET lease_until=clock_timestamp()-interval '1 second'"))
+    recovered = await jobs.claim('new')
+    assert recovered.epoch > lease.epoch
+    with pytest.raises(ValueError, match='Artifact'):
+        await storage.reserve(JobContext(jobs, recovered, 30), 'csv')
+    assert final.read_text() == 'original final bytes'
+    assert temporary.read_text() == 'original temporary bytes'
+    assert unrelated.read_text() == 'unrelated bytes'
+
+
+@pytest.mark.asyncio
+async def test_prepared_crash_recovery_rejects_expired_artifact_before_and_after_purge(auth_env, tmp_path):
+    from app.api.problems import Problem
+    from app.jobs.worker import JobContext, Worker
+    from app.storage.artifacts import artifacts
+
+    app, client, factory, jobs = await configure(auth_env, tmp_path)
+    response = await client.post('/api/v1/exports', json=spec(), headers={'Idempotency-Key': 'expired-crash'})
+    job_id = response.json()['item']['id']
+    storage = app.state.artifact_storage
+    lease = await jobs.claim('old')
+    handler = jobs.registry.require(lease.kind)
+    assert await jobs.prepare_dispatch(lease, handler)
+    ident = await handler.run(JobContext(jobs, lease, 30), handler.validate_wire(lease.payload))
+    path = tmp_path / f'{ident}.csv'
+    before = path.read_bytes()
+    async with factory() as session, session.begin():
+        await session.execute(artifacts.update().values(expires_at=text("clock_timestamp()-interval '1 second'")))
+        await session.execute(text("UPDATE jobs SET lease_until=clock_timestamp()-interval '1 second'"))
+    await Worker(jobs, 'expired-recovery').run_once()
+    job = (await client.get(f'/api/v1/jobs/{job_id}')).json()['item']
+    assert job['state'] == 'failed' and job['error_code'] == 'artifact_expired' and job['artifact_id'] is None
+    assert path.read_bytes() == before
+    assert await storage.purge() == 1
+    assert not path.exists()
+    response = await client.post(f'/api/v1/jobs/{job_id}/retry', json={})
+    assert response.status_code == 200, response.text
+    recovered = await jobs.claim('after-purge')
+    with pytest.raises(Problem) as expired:
+        await storage.reserve(JobContext(jobs, recovered, 30), 'csv')
+    assert expired.value.code == 'artifact_expired'
+
 def test_writer_never_exceeds_reserved_bytes(tmp_path):
     from app.storage.artifacts import BoundedFile
     path=tmp_path/'bounded'
