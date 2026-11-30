@@ -282,6 +282,83 @@ async def test_prepared_crash_recovery_rejects_expired_artifact_before_and_after
         await storage.reserve(JobContext(jobs, recovered, 30), 'csv')
     assert expired.value.code == 'artifact_expired'
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('kind', ['export', 'report'])
+async def test_recovered_artifact_expiring_during_checksum_is_not_attached(auth_env, database, tmp_path, monkeypatch, kind):
+    import time
+    from app.jobs.store import job_attempts
+    from app.jobs.worker import JobContext, Worker
+    from app.models.access import audit_events
+    from app.storage import artifacts as artifact_storage
+    from sqlalchemy import create_engine, func, select
+
+    _, client, factory, jobs = await configure(auth_env, tmp_path)
+    if kind == 'export':
+        response = await client.post('/api/v1/exports', json=spec(), headers={'Idempotency-Key': 'checksum-expiry'})
+    else:
+        from test_schedules import DOCUMENT
+
+        report = await client.post('/api/v1/reports', json={'title': 'Checksum expiry', 'document': DOCUMENT})
+        assert report.status_code == 200, report.text
+        report_id = report.json()['item']['id']
+        response = await client.post(f'/api/v1/reports/{report_id}/run', headers={'Idempotency-Key': 'checksum-expiry'})
+    assert response.status_code == 200, response.text
+    job_id = response.json()['item']['id']
+    lease = await jobs.claim('old')
+    handler = jobs.registry.require(lease.kind)
+    assert await jobs.prepare_dispatch(lease, handler)
+    ident = await handler.run(JobContext(jobs, lease, 30), handler.validate_wire(lease.payload))
+    table = artifact_storage.artifacts
+    async with factory() as session, session.begin():
+        await session.execute(text("UPDATE jobs SET lease_until=clock_timestamp()-interval '1 second'"))
+        await session.execute(table.update().where(table.c.id == ident).values(
+            expires_at=text("clock_timestamp()+interval '2 seconds'")))
+        before = (await session.execute(select(table).where(table.c.id == ident))).mappings().one()
+
+    path = tmp_path / before['path_key']
+    original = path.read_bytes()
+    real_checksum = artifact_storage.checksum
+    calls = []
+    observed_clocks = []
+    url, options = database
+    clock_engine = create_engine(url, connect_args=options)
+
+    def slow_checksum(verified_path):
+        calls.append(verified_path)
+        with clock_engine.connect() as clock:
+            expires_at = before['expires_at']
+            started_at = clock.scalar(select(func.clock_timestamp()))
+            assert started_at < expires_at
+            actual_checksum = real_checksum(verified_path)
+            wait_deadline = time.monotonic() + 10
+            now = clock.scalar(select(func.clock_timestamp()))
+            while now < expires_at and time.monotonic() < wait_deadline:
+                seconds_remaining = (expires_at - now).total_seconds()
+                clock.execute(select(func.pg_sleep(min(seconds_remaining + 0.05, 1))))
+                now = clock.scalar(select(func.clock_timestamp()))
+            observed_clocks.append((started_at, now))
+            assert now >= expires_at
+            return actual_checksum
+
+    try:
+        monkeypatch.setattr(artifact_storage, 'checksum', slow_checksum)
+        assert await Worker(jobs, 'recovery').run_once()
+    finally:
+        clock_engine.dispose()
+    assert calls == [path]
+    job = (await client.get(f'/api/v1/jobs/{job_id}')).json()['item']
+    assert job['state'] == 'failed' and job['error_code'] == 'artifact_expired' and job['artifact_id'] is None, (job, observed_clocks, before['expires_at'])
+    assert (await client.get(f'/api/v1/artifacts/{ident}/download')).status_code == 404
+    async with factory() as session:
+        retained = (await session.execute(select(table).where(table.c.id == ident))).mappings().one()
+        assert dict(retained) == dict(before)
+        assert await session.scalar(select(job_attempts.c.outcome).where(
+            job_attempts.c.job_id == job_id, job_attempts.c.worker == 'recovery')) == 'failed'
+        assert await session.scalar(select(audit_events.c.reason).where(
+            audit_events.c.target == f'job:{job_id}', audit_events.c.action == 'job.finish')) == 'artifact_expired'
+    assert path.read_bytes() == original
+
 def test_writer_never_exceeds_reserved_bytes(tmp_path):
     from app.storage.artifacts import BoundedFile
     path=tmp_path/'bounded'

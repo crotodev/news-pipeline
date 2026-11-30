@@ -329,6 +329,7 @@ class JobStore:
             return row[0] if row else None
 
     async def complete(self, lease: Lease, *, artifact_id: str | None=None) -> bool:
+        """Return whether this lease recorded its terminal outcome."""
         self.registry.require(lease.kind)
         if artifact_id is not None and (not isinstance(artifact_id,str) or not re.fullmatch(r'[a-f0-9]{32,64}',artifact_id)):
             raise ValueError('Artifact identity required')
@@ -365,16 +366,40 @@ class JobStore:
             code = None if state=='cancelled' else 'handler_unsupported' if unsupported else 'handler_failed' if outcome=='failed' else None
             if state == 'failed' and artifact_expired:
                 code = 'artifact_expired'
-            row = (await session.execute(update(jobs).where(*fence(lease)).values(state=state,
-                lease_owner=None,lease_expires_at=None,error_code=code,
-                artifact_id=artifact_id if state=='succeeded' else None,
-                result=(row["result"] if result is None and lease.kind in (JobKind.IMPORT,JobKind.RETENTION) else result or {}),
-                updated_at=func.clock_timestamp()).returning(*JOB_FIELDS))).mappings().one_or_none()
+            values = dict(state=state, lease_owner=None, lease_expires_at=None, error_code=code,
+                artifact_id=artifact_id if state == 'succeeded' else None,
+                result=(row['result'] if result is None and lease.kind in (JobKind.IMPORT, JobKind.RETENTION) else result or {}),
+                updated_at=func.clock_timestamp())
+            finish = update(jobs).where(*fence(lease)).returning(*JOB_FIELDS)
+            completed = None
+            if values['artifact_id'] is not None:
+                from app.storage.artifacts import artifact_id as owned_artifact_id, artifacts
+
+                if lease.kind not in (JobKind.EXPORT, JobKind.REPORT) or artifact_id != owned_artifact_id(lease.id):
+                    raise ValueError('Invalid artifact identity for job')
+                identity = (artifacts.c.id == artifact_id, artifacts.c.job_id == lease.id,
+                            artifacts.c.owner_id == row['owner_id'])
+                artifact_state = artifacts.c.metadata['state'].as_string()
+                stored_state = await session.scalar(select(artifact_state).where(*identity).with_for_update())
+                if stored_state not in ('prepared', 'expired'):
+                    raise ValueError('Job requires a prepared artifact')
+                # A handler can spend the remaining TTL on checksum validation.
+                # Test the clock in the same fenced statement that attaches the artifact.
+                attachable = select(artifacts.c.id).where(*identity, artifact_state == 'prepared',
+                    artifacts.c.expires_at > func.clock_timestamp()).exists()
+                completed = (await session.execute(finish.where(attachable).values(**values))).mappings().one_or_none()
+                if completed is None:
+                    # The artifact row remains locked. An expired lease also makes this update a no-op.
+                    values.update(state='failed', error_code='artifact_expired', artifact_id=None)
+            if completed is None:
+                completed = (await session.execute(finish.values(**values))).mappings().one_or_none()
+            row = completed
             if row is None:
                 return False
+            state = row['state']
             await session.execute(update(job_attempts).where(job_attempts.c.job_id==lease.id,
                 job_attempts.c.attempt==lease.epoch,job_attempts.c.worker==lease.owner,
                 job_attempts.c.outcome=='running').values(finished_at=func.clock_timestamp(),
                     outcome='failed' if state=='queued' else state))
-            await record_job_audit(session,row=row,action='finish',request_id=row['request_id'],reason=code)
+            await record_job_audit(session,row=row,action='finish',request_id=row['request_id'],reason=row['error_code'])
             return True

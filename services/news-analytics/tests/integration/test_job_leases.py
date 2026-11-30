@@ -63,6 +63,29 @@ async def test_competing_claims_and_expired_epoch_owner_fences(ingestion_db):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('invalid', ['reserved', 'different_id', 'different_job'])
+async def test_completion_requires_the_owning_prepared_artifact(ingestion_db, invalid):
+    from app.storage.artifacts import artifact_id, artifacts
+
+    factory, _ = ingestion_db
+    store, actor = await setup(factory)
+    job = await enqueue(store, actor)
+    lease = await store.claim('worker')
+    owner_job = await enqueue(store, actor, key='foreign') if invalid == 'different_job' else job
+    ident = 'a' * 32 if invalid == 'different_id' else artifact_id(job['id'])
+    state = 'reserved' if invalid == 'reserved' else 'prepared'
+    async with factory() as session, session.begin():
+        await session.execute(artifacts.insert().values(
+            id=ident, job_id=owner_job['id'], owner_id=actor.id, path_key=f'{ident}.csv', checksum='f' * 64,
+            byte_count=3, expires_at=func.clock_timestamp() + timedelta(days=1), metadata={'state': state}))
+
+    with pytest.raises(ValueError, match='artifact'):
+        await store.complete(lease, artifact_id=ident)
+    current = await store.get(actor, job['id'])
+    assert current['state'] == 'running' and current['artifact_id'] is None
+
+
+@pytest.mark.asyncio
 async def test_unsafe_expiry_interrupted_and_manual_retry_acknowledged(ingestion_db):
     from app.api.problems import Problem
     factory,_=ingestion_db
