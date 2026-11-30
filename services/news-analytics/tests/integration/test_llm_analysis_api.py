@@ -1,5 +1,6 @@
 """Authenticated detail uses one retained analysis receipt per article selection."""
 
+import hashlib
 import json
 import os
 from datetime import datetime, timedelta, timezone
@@ -10,6 +11,7 @@ from sqlalchemy import select, update
 from test_article_projection import article
 from test_auth import add_user, auth_env, login
 
+from app.domain.identity import stable_id
 from app.domain.normalization import ImportTransport, Transport
 from app.models.articles import inference_results, ingest_receipts
 from app.repositories.articles import ArticleRepository
@@ -182,35 +184,96 @@ async def test_unpinned_unique_historical_evidence_and_database_byte_limit(auth_
 
 
 @pytest.mark.asyncio
-async def test_archive_job_preserves_bounded_analysis_and_keeps_overdepth_optional_text(auth_env, tmp_path):
+@pytest.mark.parametrize("fixture", ["formatted", "escaped_nul", "too_deep", "historical_quarantine"])
+async def test_archive_job_preserves_exact_analysis_source_and_linkage(auth_env, tmp_path, fixture):
     from app.jobs.worker import Worker
     from test_history_import import configured, queued
 
-    enabled = article("llm-enabled.json")
-    enabled.pop("_pipeline")
-    too_deep = "[" * 2048 + "0" + "]" * 2048
-    malformed = {**enabled, "fingerprint": "malformed-archive-analysis",
-                 "llm_analysis": too_deep}
-    env = await configured(auth_env, tmp_path, [enabled, malformed])
-    store, _ = await queued(env)
-    await Worker(store, "analysis-archive-fixture").run_once()
+    archive_row = article("llm-enabled.json")
+    archive_row.pop("_pipeline")
+    analysis = json.loads(archive_row["llm_analysis"])
+    has_escaped_nul = fixture in {"escaped_nul", "historical_quarantine"}
+    analysis["summary"] = "Résumé" + ("\x00 remains escaped on the wire" if has_escaped_nul else "")
+    source = "  " + json.dumps(dict(reversed(list(analysis.items()))), ensure_ascii=True, indent=2) + "\n "
+    if fixture == "too_deep":
+        source = "[" * 2048 + "0" + "]" * 2048
+    archive_row["llm_analysis"] = source
+    env = await configured(auth_env, tmp_path, [archive_row])
     _, client, factory = env
+    file_sha = hashlib.sha256((tmp_path / "legacy.parquet").read_bytes()).hexdigest()
+    # Use the former object-based archive format for the projection fingerprint.
+    projected = {**archive_row, "llm_analysis": json.loads(source) if fixture != "too_deep" else source}
+    projection_wire = json.dumps(
+        projected, ensure_ascii=False, separators=(",", ":"), allow_nan=False,
+    ).encode("utf-8")
+    digest = hashlib.sha256(projection_wire).hexdigest()
+
+    if fixture == "historical_quarantine":
+        async with factory() as session:
+            historical = await ArticleRepository(session).ingest(
+                projection_wire, ImportTransport(file_sha, 0, "enriched", {"format": "legacy"}),
+                received_at=datetime.now(timezone.utc), origin="import", import_kind="enriched",
+            )
+        assert historical.quarantined
+
+    store, job_id = await queued(env)
+    await Worker(store, "analysis-archive-fixture").run_once()
+    job = await client.get("/api/v1/jobs/" + job_id)
+    assert job.json()["item"]["state"] == "succeeded"
     async with factory() as session:
-        receipts = (await session.execute(
-            select(ingest_receipts.c.id, ingest_receipts.c.payload_json).where(ingest_receipts.c.origin == "import")
-        )).all()
-    assert len(receipts) == 2
-    for receipt in receipts:
-        item = await detail(client, "receipt", receipt.id)
-        analysis = item["llm_analysis"]
-        assert item["transport"] is None
-        assert item["receipt_status"] == "linked"
-        assert analysis["evidence"]["receipt_id"] == receipt.id
-        if isinstance(receipt.payload_json["llm_analysis"], dict):
-            assert analysis["status"] == "available"
-            assert analysis["analysis"] == json.loads(enabled["llm_analysis"])
-        else:
-            assert item["text"] == malformed["text"]
-            assert receipt.payload_json["llm_analysis"] == too_deep
-            assert analysis["status"] == "malformed"
-            assert analysis["raw_analysis"] is None
+        receipt = (await session.execute(
+            select(ingest_receipts).where(ingest_receipts.c.origin == "import")
+        )).mappings().one()
+
+    item = await detail(client, "receipt", receipt["id"])
+    assert receipt["payload_hash"] == digest
+    if fixture == "historical_quarantine":
+        assert receipt["id"] == historical.receipt_id
+        assert item["receipt_status"] == "quarantined"
+        assert item["llm_analysis"]["status"] == "unavailable"
+        return
+    assert item["receipt_status"] == "linked"
+    assert item["transport"] is None
+    assert item["text"] == archive_row["text"]
+    assert receipt["payload_json"]["llm_analysis"] == source
+    retained = item["llm_analysis"]
+    assert retained["evidence"]["receipt_id"] == receipt["id"]
+    if fixture == "too_deep":
+        assert retained["status"] == "malformed"
+        assert retained["raw_analysis"] is None
+        return
+    assert retained["status"] == "available"
+    assert retained["raw_analysis"] == source
+    assert retained["analysis"] == analysis
+
+    assert receipt["import_provenance"]["file_sha256"] == file_sha
+    assert item["result_id"] == stable_id("legacy-processing-v1", digest)
+    async with factory() as session:
+        assert await session.scalar(select(inference_results.c.llm_json).where(
+            inference_results.c.id == item["result_id"],
+        )) == (source if fixture == "escaped_nul" else analysis)
+
+    if fixture == "formatted":
+        # A separate catalog for this exact Parquet file re-enters projection
+        # through the same archive receipt and normalized wire identity.
+        settings = env[0].state.settings
+        settings.import_catalog["repeat"] = settings.import_catalog["legacy"]
+        repeat = await client.post(
+            "/api/v1/operations/imports", json={"catalog_id": "repeat"},
+            headers={"Idempotency-Key": "repeat-analysis-archive"},
+        )
+        assert repeat.status_code == 200, repeat.text
+        await Worker(store, "repeat-analysis-archive").run_once()
+        job = await client.get("/api/v1/jobs/" + repeat.json()["item"]["id"])
+        assert job.json()["item"]["state"] == "succeeded"
+        async with factory() as session:
+            repeated = (await session.execute(
+                select(ingest_receipts).where(ingest_receipts.c.origin == "import")
+            )).mappings().one()
+        assert repeated["id"] == receipt["id"]
+        assert repeated["payload_hash"] == digest
+        assert repeated["payload_json"]["llm_analysis"] == source
+        canonical = await detail(client, "revision", item["revision_id"])
+        assert canonical["result_id"] == item["result_id"]
+        assert canonical["llm_analysis"]["evidence"] == retained["evidence"]
+        assert canonical["llm_analysis"]["raw_analysis"] == source

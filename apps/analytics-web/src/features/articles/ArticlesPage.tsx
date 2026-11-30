@@ -294,6 +294,7 @@ export function ArticlesPage() {
       )}
       {selected && (
         <ArticleDrawer
+          key={selected}
           id={selected}
           timezone={zone}
           window={{ from: filters.from, to: filters.to }}

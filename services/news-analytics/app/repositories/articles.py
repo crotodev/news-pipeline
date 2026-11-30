@@ -46,11 +46,14 @@ class ArticleRepository:
             return await self.project(wire, transport, received_at=received_at, origin=origin, import_kind=import_kind)
 
     async def project(self, wire: bytes, transport: Transport, *, received_at: datetime,
-                      origin: str = "raw", import_kind: str | None = None) -> IngestOutcome:
+                      origin: str = "raw", import_kind: str | None = None,
+                      import_analysis_source: str | None = None) -> IngestOutcome:
         """Project inside caller's transaction so consumer offsets can commit atomically.
 
-        Caller must begin a transaction and commit/rollback it. This method never
-        commits and never acknowledges transport messages.
+        Caller owns the transaction and transport acknowledgment. For imports,
+        wire is the normalized archive row used to compute the projection digest.
+        The original archive analysis string, if supplied, lives in the expirable
+        receipt payload alongside the other decoded fields.
         """
         if not self.session.in_transaction():
             raise RuntimeError("project_requires_transaction")
@@ -62,6 +65,8 @@ class ArticleRepository:
             raise ValueError("explicit_import_transport_and_kind_required")
         if origin != "import" and isinstance(transport, ImportTransport):
             raise ValueError("import_transport_origin_required")
+        if import_analysis_source is not None and origin != "import":
+            raise ValueError("analysis_source_requires_import")
         received_at = utc(received_at)
         kafka_timestamp = utc(transport.kafka_timestamp) if transport.kafka_timestamp else None
         receipt_id = transport.receipt_id
@@ -69,12 +74,14 @@ class ArticleRepository:
         value = normalized = None
         reason = None
         try:
-            value = decode(wire)
+            value = decode(wire, import_analysis_source=import_analysis_source)
             normalized = normalize(value, transport, received_at, origin, digest, import_kind=import_kind)
         except ValidationError:
             reason = "invalid_article_schema"
         except (ValueError, RecursionError, OverflowError):
             reason = "invalid_article_payload"
+        if normalized is not None and import_analysis_source is not None:
+            value = {**value, "llm_analysis": import_analysis_source}
         receipt = dict(id=receipt_id, cluster_generation=transport.cluster_generation,
                        topic=transport.topic, partition=transport.partition, offset=transport.offset,
                        kafka_timestamp=kafka_timestamp, received_at=received_at, payload_hash=digest,

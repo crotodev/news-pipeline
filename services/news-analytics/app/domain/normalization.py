@@ -111,7 +111,7 @@ def _constant(value):
     raise ValueError("nonfinite_json_number")
 
 
-def decode(wire: bytes) -> dict:
+def decode(wire: bytes, *, import_analysis_source: str | None = None) -> dict:
     if len(wire) > MAX_ARTICLE_BYTES:
         raise ValueError("article_exceeds_2_mib")
     value = json.loads(wire.decode("utf-8"), parse_constant=_constant, object_pairs_hook=_object)
@@ -124,7 +124,19 @@ def decode(wire: bytes) -> dict:
     for name in ("author", "summary", "url_hash", "fingerprint"):
         if value.get(name) is not None and (not isinstance(value[name], str) or not value[name].strip()):
             raise ValueError("invalid_" + name)
-    # PostgreSQL text/JSONB cannot store U+0000. Preserve its digest in quarantine.
+    if import_analysis_source is not None:
+        try:
+            _reject_nul(value.get("llm_analysis"))
+        except ValueError:
+            # Archive projection bytes still use the established decoded object.
+            # Keep the analysis as source JSON text if that object cannot be stored.
+            value["llm_analysis"] = import_analysis_source
+    _reject_nul(value)
+    return value
+
+
+def _reject_nul(value: object) -> None:
+    # PostgreSQL text/JSONB cannot store U+0000.
     pending = [value]
     while pending:
         item = pending.pop()
@@ -135,7 +147,6 @@ def decode(wire: bytes) -> dict:
             pending.extend(item.values())
         elif isinstance(item, list):
             pending.extend(item)
-    return value
 
 
 @dataclass

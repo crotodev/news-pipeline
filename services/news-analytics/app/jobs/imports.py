@@ -157,17 +157,19 @@ def read_chunk(settings,entry,archive,cursor,limit):
                             row['_pipeline'] = json.loads(row['_pipeline'])
                         except ValueError:
                             pass  # Shared validation quarantines invalid source metadata.
+                    source_analysis = None
                     if isinstance(row.get('llm_analysis'), str):
                         try:
                             analysis = decode_analysis_json(row['llm_analysis'])
                         except ValueError:
-                            pass  # Keep invalid or over-limit optional output as retained text.
+                            pass  # Keep invalid or over-limit optional output as text.
                         else:
-                            # Keep the established archive representation for objects.
                             if isinstance(analysis, dict):
+                                # Preserve the projection wire and keep the original for evidence.
+                                source_analysis = row['llm_analysis']
                                 row['llm_analysis'] = analysis
                     wire=json.dumps(row,ensure_ascii=False,separators=(',',':'),allow_nan=False,default=json_datetime).encode()
-                    result.append((file,number,wire,json.loads(wire)))
+                    result.append((file,number,wire,json.loads(wire),source_analysis))
                     if len(result)==limit:break
                 if result:break
                 skipped+=batch.num_rows
@@ -238,9 +240,13 @@ async def _run_import(context,payload,settings):
             if prior['row_cursor']!=cursor:continue
             coverage=dict(prior['coverage']);coverage['error_code']=None
             repo=ArticleRepository(session)
-            for file,number,wire,row in chunk:
+            for file,number,wire,row,source_analysis in chunk:
                 provenance={'format':entry.format,'kind':entry.kind,'file_sha256':file.sha256,'row':number,'archive_identity':archive.identity,'source_pipeline':row.get('_pipeline') if isinstance(row.get('_pipeline'),dict) else None}
-                result=await repo.project(wire,ImportTransport(file.sha256,number,entry.kind,provenance),received_at=datetime.fromisoformat(coverage['received_at']),origin='import',import_kind=entry.kind)
+                result = await repo.project(
+                    wire, ImportTransport(file.sha256, number, entry.kind, provenance),
+                    received_at=datetime.fromisoformat(coverage['received_at']),
+                    origin='import', import_kind=entry.kind, import_analysis_source=source_analysis,
+                )
                 coverage['quarantined']+=int(result.quarantined)
                 clock=timestamp(row.get('scraped_at'),'scraped_at',[])
                 if clock:

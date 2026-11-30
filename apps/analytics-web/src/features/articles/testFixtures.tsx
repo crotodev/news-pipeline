@@ -66,6 +66,7 @@ export function mountExplorer(
   response = page,
   overrides: {
     detail?: Partial<ArticleDetail["item"]>;
+    fetchDetail?: (id: string) => Response | Promise<Response>;
     history?: ArticleList;
     error?: number;
     search?: string;
@@ -77,6 +78,9 @@ export function mountExplorer(
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
   const fetcher = vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input);
+    const detailMatch = path.match(/\/articles\/([^/?]+)$/);
+    if (detailMatch && overrides.fetchDetail)
+      return overrides.fetchDetail(decodeURIComponent(detailMatch[1]));
     const body = path.endsWith("/me")
       ? {
           request_id: "r",

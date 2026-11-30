@@ -44,10 +44,6 @@ export function ArticleDrawer({
   const [activeId, setActiveId] = useState(id),
     [tab, setTab] = useState<Tab>("Body");
   useEffect(() => {
-    setActiveId(id);
-    setTab("Body");
-  }, [id]);
-  useEffect(() => {
     const element = dialog.current!;
     if (typeof element.showModal === "function") element.showModal();
     else element.setAttribute("open", "");
@@ -62,6 +58,9 @@ export function ArticleDrawer({
   const query = useQuery({
     queryKey: queryKeys.article(activeId),
     queryFn: ({ signal }) => api.article(activeId, signal),
+    // Receipt payloads can expire even when article metadata still looks fresh.
+    staleTime: 0,
+    refetchOnMount: "always",
   });
   const item = query.data?.item,
     url = safeArticleUrl(item?.url ?? null);
@@ -114,7 +113,9 @@ export function ArticleDrawer({
           Close <span aria-hidden="true">×</span>
         </button>
       </header>
-      {query.isPending ? (
+      {query.isPaused ? (
+        <DataState state="disconnected" observedAt={null} />
+      ) : query.isPending || query.isFetching ? (
         <DataState state="loading" observedAt={null} />
       ) : query.isError ? (
         <DataState
