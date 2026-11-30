@@ -226,3 +226,99 @@ it("revalidates a cached revision when selected again in the same inspector", as
   expect(olderReads).toBe(2);
   expect(screen.queryByText("Older evidence")).toBeNull();
 });
+
+it.each(["expired", "failure"] as const)(
+  "revalidates the active revision selected from Versions and withholds cached evidence on %s",
+  async (outcome) => {
+    const user = userEvent.setup();
+    const revision = {
+      ...item,
+      id: "revision:active",
+      title: "Active revision",
+      quality_flags: [],
+    };
+    const summary = "Previous revision analysis";
+    const raw = "Previous revision raw analysis";
+    let settleRefresh!: (result: Response) => void;
+    const refresh = new Promise<Response>((resolve) => {
+      settleRefresh = resolve;
+    });
+    const fetchRevision = vi
+      .fn(() => refresh)
+      .mockResolvedValueOnce(
+        Response.json({
+          ...page,
+          item: {
+            ...revision,
+            llm_analysis: {
+              status: "available",
+              raw_analysis: raw,
+              analysis: {
+                summary,
+                key_points: [],
+                entities: [],
+                sentiment: "neutral",
+                caveats: [],
+              },
+            },
+          },
+        }),
+      );
+    mountExplorer(undefined, {
+      history: { ...page, items: [revision], next_cursor: null },
+      fetchDetail: (id) =>
+        id === revision.id ? fetchRevision() : Response.json({ ...page, item }),
+    });
+    async function selectActiveRevision() {
+      await user.click(await screen.findByRole("tab", { name: "Versions" }));
+      await user.click(
+        await screen.findByRole("button", { name: revision.title }),
+      );
+    }
+    await user.click(
+      await screen.findByRole("button", { name: "Climate policy" }),
+    );
+    await selectActiveRevision();
+    await user.click(await screen.findByRole("tab", { name: "Model output" }));
+    expect(screen.getByText(summary)).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "JSON" }));
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(raw);
+
+    await selectActiveRevision();
+    const dialog = screen.getByRole("dialog", { name: "Article inspector" });
+    await waitFor(() => expect(fetchRevision).toHaveBeenCalledTimes(2));
+    expect(dialog).toHaveTextContent("Loading observations");
+    expect(screen.queryByRole("tab", { name: "Model output" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "JSON" })).toBeNull();
+    expect(dialog).not.toHaveTextContent(summary);
+    expect(dialog).not.toHaveTextContent(raw);
+
+    if (outcome === "failure") {
+      settleRefresh(
+        Response.json({ detail: "Revision check failed." }, { status: 503 }),
+      );
+      await screen.findByText(/Revision check failed/);
+      expect(screen.queryByRole("tab", { name: "Model output" })).toBeNull();
+      expect(screen.queryByRole("tab", { name: "JSON" })).toBeNull();
+    } else {
+      settleRefresh(
+        Response.json({
+          ...page,
+          item: { ...revision, llm_analysis: { status: "expired" } },
+        }),
+      );
+      await user.click(
+        await screen.findByRole("tab", { name: "Model output" }),
+      );
+      expect(dialog).toHaveTextContent(
+        "The selected analysis receipt's payload has expired.",
+      );
+      await user.click(screen.getByRole("tab", { name: "JSON" }));
+      expect(screen.getByRole("tabpanel")).toHaveTextContent(
+        '"status": "expired"',
+      );
+    }
+    expect(dialog).not.toHaveTextContent(summary);
+    expect(dialog).not.toHaveTextContent(raw);
+  },
+);

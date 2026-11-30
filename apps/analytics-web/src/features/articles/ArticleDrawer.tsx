@@ -258,7 +258,11 @@ export function ArticleDrawer({
                   window={window}
                   timezone={timezone}
                   onOpen={(next) => {
-                    setActiveId(next);
+                    if (next === activeId) {
+                      void query.refetch();
+                    } else {
+                      setActiveId(next);
+                    }
                     setTab("Body");
                   }}
                 />
