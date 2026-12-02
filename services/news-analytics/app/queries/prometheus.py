@@ -43,15 +43,22 @@ ROUNDING_S = .002  # Prometheus rounds instant evaluation timestamps to millisec
 
 def interpret(series, name, *, now, historical):
     """Evaluation timestamps cannot certify that the underlying collector is alive."""
-    controls = {(point.timestamp, point.name): point.value for point in series if point.name in CONTROL_NAMES}
+    controls = {}
+    for point in series:
+        if point.name in CONTROL_NAMES:
+            key = (point._scrape_target, point.timestamp, point.name)
+            # Repeated controls for an indistinguishable target cannot certify a sample.
+            controls[key] = None if key in controls else point.value
     observed_values = [point.value for point in series if point.name == "pipeline_collector_observed_timestamp_seconds" and point.value is not None]
     observed = datetime.fromtimestamp(max(observed_values), timezone.utc) if observed_values else None
 
     def fresh(point):
-        value = controls.get((point.timestamp, "pipeline_collector_observed_timestamp_seconds"))
-        if controls.get((point.timestamp, "pipeline_collector_fresh")) != 1 or value is None:
+        key = (point._scrape_target, point.timestamp)
+        value = controls.get((*key, "pipeline_collector_observed_timestamp_seconds"))
+        at = datetime.fromtimestamp(value, timezone.utc) if value is not None else None
+        point._observed_at = at
+        if at is None or controls.get((*key, "pipeline_collector_fresh")) != 1:
             return False
-        at = datetime.fromtimestamp(value, timezone.utc)
         clock = point.timestamp if historical else now
         return (-ROUNDING_S <= (clock-at).total_seconds() <= 30
                 and -ROUNDING_S <= (clock-point.timestamp).total_seconds() <= 30)
@@ -70,7 +77,7 @@ def interpret(series, name, *, now, historical):
     reasons = [point for point in output if point.name == "pipeline_offset_unavailable" and point.value == 1]
     if not retain_controls:
         for point in output:
-            if point.name == TARGETS[name] and any(reason.timestamp == point.timestamp and (not point.labels.get("topic") or reason.labels.get("topic") == point.labels["topic"]) for reason in reasons):
+            if point.name == TARGETS[name] and any(reason.timestamp == point.timestamp and reason._scrape_target == point._scrape_target and (not point.labels.get("topic") or reason.labels.get("topic") == point.labels["topic"]) for reason in reasons):
                 point.value = None
         values = [point for point in output if point.name == TARGETS[name] and point.value is not None]
         if not values:
@@ -124,7 +131,9 @@ async def read_metrics(url, name, *, start=None, end=None, step=30, now=None, cl
                 labels["reason"] = "unknown"
             for timestamp, value in result.get("values", [result["value"]] if "value" in result else []):
                 number = float(value)
-                series.append(MetricPoint(name=metric_name, labels=labels, timestamp=datetime.fromtimestamp(float(timestamp), timezone.utc), value=number if math.isfinite(number) else None))
+                point = MetricPoint(name=metric_name, labels=labels, timestamp=datetime.fromtimestamp(float(timestamp), timezone.utc), value=number if math.isfinite(number) else None)
+                point._scrape_target = (metric.get("job"), metric.get("instance"))
+                series.append(point)
                 if len(series) > 10000:
                     raise ValueError("metric_series_limit")
         if not series:

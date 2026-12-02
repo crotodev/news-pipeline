@@ -69,9 +69,13 @@ class UserList(WorkspacePage):
     items: list[UserSetting]
 
 
-class UserChange(Input):
+class AccountAccess(Input):
     role: Role
     disabled: bool
+
+
+class UserChange(AccountAccess):
+    observed: AccountAccess
     reason: Reason
 
 
@@ -151,7 +155,7 @@ class ImportClock(BaseModel):
     rows_total: int | None = None
     quarantined: int | None = None
     missing_clocks: bool | None = None
-    partial: bool = True
+    partial: bool
     error_code: str | None = None
 
 

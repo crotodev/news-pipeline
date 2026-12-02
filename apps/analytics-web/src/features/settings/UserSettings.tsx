@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ApiProblem } from "../../lib/api";
 import {
   Panel,
   RequestState,
@@ -13,6 +14,18 @@ export function UserSettings() {
   const list = usePaged<S["UserList"]>("/settings/users"),
     action = useWrite(),
     [target, setTarget] = useState<S["UserSetting"] | null>(null);
+  const conflict =
+    action.error instanceof ApiProblem &&
+    action.error.problem.type ===
+      "urn:news-analytics:problem:settings_conflict";
+  async function reloadAccount() {
+    const result = await list.query.refetch();
+    if (result.isError) return;
+    setTarget(
+      result.data?.items.find((account) => account.id === target?.id) ?? null,
+    );
+    action.reset();
+  }
   return (
     <>
       <Panel title="User accounts">
@@ -30,7 +43,14 @@ export function UserSettings() {
                       ? "Initial password change required"
                       : "Active"}
                 </span>
-                <button onClick={() => setTarget(u)}>Edit {u.email}</button>
+                <button
+                  onClick={() => {
+                    action.reset();
+                    setTarget(u);
+                  }}
+                >
+                  Edit {u.email}
+                </button>
               </div>
             ))}
             {list.controls}
@@ -38,7 +58,7 @@ export function UserSettings() {
         )}
         {target && (
           <form
-            key={target.id}
+            key={JSON.stringify([target.id, target.role, target.disabled])}
             onSubmit={(event) => {
               event.preventDefault();
               const d = new FormData(event.currentTarget);
@@ -47,6 +67,7 @@ export function UserSettings() {
                   path: "/settings/users/" + encodeURIComponent(target.id),
                   method: "PATCH",
                   body: {
+                    observed: { role: target.role, disabled: target.disabled },
                     role: d.get("role"),
                     disabled: d.has("disabled"),
                     reason: d.get("reason"),
@@ -74,7 +95,18 @@ export function UserSettings() {
               Disable account
             </label>
             <ReasonInput />
-            <button disabled={action.isPending}>Save account</button>
+            <button disabled={action.isPending || conflict}>
+              Save account
+            </button>
+            {conflict && (
+              <button
+                type="button"
+                disabled={list.query.isFetching}
+                onClick={() => void reloadAccount()}
+              >
+                Reload account
+              </button>
+            )}
             <button type="button" onClick={() => setTarget(null)}>
               Cancel edit
             </button>

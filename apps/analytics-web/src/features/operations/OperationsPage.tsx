@@ -216,9 +216,12 @@ export function OperationsPage() {
                 <h3>{m.path_id}</h3>
                 <p>
                   {m.status} · {m.row_cursor} rows ·{" "}
-                  {m.coverage.partial
-                    ? "Partial coverage"
-                    : "Catalog file complete"}
+                  {m.status === "completed" &&
+                  m.coverage.partial === false &&
+                  m.coverage.complete_through_scope === "catalog_files_only" &&
+                  m.coverage.complete_through
+                    ? "Catalog file complete"
+                    : "Partial coverage"}
                 </p>
                 <p>
                   Source clock range {m.coverage.earliest || "unknown"} –{" "}

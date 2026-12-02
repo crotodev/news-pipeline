@@ -54,16 +54,21 @@ async def storage(request: Request, limit: PageLimit=50, cursor: PageCursor=None
     metrics = await read_metrics(settings.prometheus_url, "storage_status")
     items = []
     for ident, (name, metric, unit, guidance) in INVENTORY.items():
-        readings = [p for p in metrics.series if metric and p.name == metric and p.value is not None
+        readings = [p for p in metrics.series if metric and p.name == metric
                     and (metric != "pipeline_storage_bytes" or p.labels.get("storage") == ident)]
-        reachable = [p.labels.get("state") for p in metrics.series if p.name == "pipeline_state"
-                     and p.labels.get("component") == ident and p.value == 1]
-        # Multiple scrape targets are ambiguous. Do not select an arbitrary measurement.
-        value = readings[0].value if len(readings) == 1 and metrics.state == "ok" else None
+        states = [p for p in metrics.series if p.name == "pipeline_state"
+                  and p.labels.get("component") == ident]
+        evidence = readings + states
+        targets = {p._scrape_target for p in evidence}
+        singular = len(targets) == 1 and len(readings) <= 1 and len(states) <= 1
+        value = readings[0].value if singular and readings and metrics.state == "ok" else None
+        reachability = (states[0].labels.get("state") if singular and states
+                        and states[0].value == 1 and metrics.state == "ok" else None)
+        clocks = {p._observed_at for p in evidence}
+        observed = clocks.pop() if singular and len(clocks) == 1 else None
         state = "ok" if value is not None else metrics.state if metric and metrics.state != "ok" else "unavailable"
         items.append(StorageItem(id=ident, name=name, state=state, unit=unit, value=value,
-            reachability=reachable[0] if len(reachable)==1 and metrics.state=="ok" else None,
-            observed_at=metrics.observed_at if metric else None, detail=None if value is not None else guidance))
+            reachability=reachability, observed_at=observed, detail=None if value is not None else guidance))
     watermark = sha256(json.dumps([i.model_dump(mode="json") for i in items], sort_keys=True).encode()).hexdigest()
     rest = [i for i in items if not previous or i.id > previous["last"][1]]
     page = rest[:limit]

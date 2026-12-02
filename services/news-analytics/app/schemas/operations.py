@@ -1,7 +1,7 @@
 """Authoritative bounded operational read contracts."""
 from datetime import datetime, timedelta, timezone
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 class OperationsFilters(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
@@ -72,6 +72,9 @@ class RunView(BaseModel):
     events: list[EventView] = Field(default_factory=list)
 
 class MetricPoint(BaseModel):
+    # Scrape identities and evidence clocks stay internal to the query and resource projection.
+    _scrape_target: tuple[str | None, str | None] = PrivateAttr(default=(None, None))
+    _observed_at: datetime | None = PrivateAttr(default=None)
     name: str
     labels: dict[str, str]
     timestamp: datetime

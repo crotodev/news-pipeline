@@ -55,6 +55,12 @@ async def history_page(request,table,scope,limit,cursor):
         next_cursor=codec.encode(filter_hash=scope,sort='history',last=[row[first.name].isoformat(),row[second.name]],watermark='live',window=[None,None])
     if scope=='imports':
         items=[{k:r[k] for k in ('id','path_id','file_hash','row_cursor','status','coverage','updated_at')} for r in page]
+        for item in items:
+            coverage = item['coverage']
+            complete = (item['status'] == 'completed' and coverage.get('partial') is False
+                        and coverage.get('complete_through_scope') == 'catalog_files_only'
+                        and bool(coverage.get('complete_through')))
+            item['coverage'] = {**coverage, 'partial': not complete}
     else:items=[dict(r) for r in page]
     return {'request_id':request.state.request_id,'as_of':datetime.now(timezone.utc),
         'observed_at':max((r['updated_at'] for r in page),default=None),'items':items,'next_cursor':next_cursor,

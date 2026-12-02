@@ -7,6 +7,8 @@ from uuid import NAMESPACE_URL,uuid4,uuid5
 from fastapi import APIRouter,Depends,Header,Query,Request
 from pydantic import BaseModel,ConfigDict,Field
 from sqlalchemy import select,update,func
+from sqlalchemy.dialects.postgresql import insert
+from app.domain.identity import stable_id
 from app.api.exports import released_actor
 from app.api.jobs import JobItem,JobResponse,store
 from app.api.problems import Problem,ProblemBody
@@ -126,15 +128,28 @@ def present_schedule(row):
 
 
 @router.post(BASE+'/schedules',response_model=CrawlScheduleResponse)
-async def create_schedule(spec:CrawlSchedule,request:Request,actor=Depends(released_actor('operate'))):
+async def create_schedule(spec:CrawlSchedule,request:Request,actor=Depends(released_actor('operate')),
+                          key:str | None=Header(None, alias='Idempotency-Key', min_length=1, max_length=256)):
     require_crawl(request,spec.spider)
     async with request.app.state.session_factory() as session,session.begin():
         await JobStore(request.app.state.session_factory,request.app.state.job_registry)._actor(session,actor,'operate')
         now=await session.scalar(select(func.clock_timestamp()))
-        row=(await session.execute(schedules.insert().values(id=uuid4().hex,owner_id=actor.id,
-            job_type='crawl',spec=payload_from_schedule(spec.model_dump()).model_dump(),timezone=spec.timezone,
-            schedule={'hour':spec.hour,'minute':spec.minute},next_run_at=next_fire(now,spec.timezone,spec.hour,spec.minute),
-            paused=False).returning(schedules))).mappings().one()
+        # The primary key atomically claims a confirmation for this owner. Keyless
+        # clients retain their existing independent-create semantics.
+        ident = stable_id('crawl-schedule', actor.id, key) if key is not None else uuid4().hex
+        payload = payload_from_schedule(spec.model_dump()).model_dump()
+        daily = {'hour': spec.hour, 'minute': spec.minute}
+        statement = insert(schedules).values(id=ident, owner_id=actor.id, job_type='crawl',
+            spec=payload, timezone=spec.timezone, schedule=daily, paused=False,
+            next_run_at=next_fire(now, spec.timezone, spec.hour, spec.minute))
+        row = (await session.execute(statement.on_conflict_do_nothing(index_elements=[schedules.c.id])
+                                     .returning(schedules))).mappings().one_or_none()
+        if row is None:
+            row = (await session.execute(select(schedules).where(schedules.c.id == ident,
+                schedules.c.owner_id == actor.id, schedules.c.job_type == 'crawl'))).mappings().one_or_none()
+            if row is None or row['spec'] != payload or row['timezone'] != spec.timezone or row['schedule'] != daily:
+                raise Problem(409, 'idempotency_conflict', 'This confirmation already belongs to a different schedule')
+            return {'request_id':request.state.request_id, 'item':present_schedule(row)}
         await record_audit(session,actor_id=actor.id,action='schedule.create',target=row['id'],
             request_id=request.state.request_id,reason='operator_schedule',after={'state':'active','kind':'crawl'})
         return {'request_id':request.state.request_id,'item':present_schedule(row)}

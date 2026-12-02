@@ -80,3 +80,20 @@ async def test_analytics_coverage_query_retains_bound_offsets_and_independent_ti
     assert {point.labels["stage"] for point in result.series if point.name == "pipeline_evidence_timestamp_seconds"} == {"analytics", "kafka"}
     stale = await read([*rows[:1], sample("pipeline_collector_observed_timestamp_seconds", (NOW-timedelta(seconds=60)).timestamp()), *rows[2:]], "alert_analytics_coverage")
     assert stale.state == "stale" and all(point.value is None for point in stale.series)
+
+
+@pytest.mark.asyncio
+async def test_storage_freshness_and_clock_belong_to_same_scrape_target():
+    def controls(target, clock):
+        return [sample("pipeline_collector_fresh", 1, instance=target),
+                sample("pipeline_collector_observed_timestamp_seconds", clock.timestamp(), instance=target)]
+    old = NOW - timedelta(hours=1)
+    rows = [sample("pipeline_collector_process_cpu_seconds", 72, instance="old"),
+            *controls("old", old), *controls("new", NOW)]
+    result = await read(rows, "storage_status")
+    assert result.state == "ok"
+    assert result.series[0].value is None
+    assert result.series[0]._observed_at == old
+    ambiguous = await read([sample("pipeline_collector_process_cpu_seconds", 72),
+        *controls("", old), *controls("", NOW)], "storage_status")
+    assert ambiguous.series[0].value is None

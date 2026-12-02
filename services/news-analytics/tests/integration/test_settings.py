@@ -65,7 +65,7 @@ async def test_admin_last_active_user_and_redacted_configuration(auth_env):
     result = await client.get("/api/v1/settings/integrations")
     assert result.status_code == 200 and "team" in result.text
     assert "private.example" not in result.text and "hidden-value" not in result.text
-    change = dict(role="viewer", disabled=False, reason="maintenance")
+    change = dict(role="viewer", disabled=False, observed={"role":"admin", "disabled":False}, reason="maintenance")
     assert (await client.patch("/api/v1/settings/users/admin", json=change)).status_code == 409
     assert (await client.get("/api/v1/settings/users")).json()["items"][0]["role"] == "admin"
 
@@ -128,7 +128,7 @@ async def test_concurrent_admin_demotion_cannot_remove_last_admin(auth_env):
     from app.models.access import users
     client = await sign_in(auth_env, "one", "admin")
     await add_user(auth_env[2], id="two", role="admin")
-    change = dict(role="viewer", disabled=False, reason="reduce access")
+    change = dict(role="viewer", disabled=False, observed={"role":"admin", "disabled":False}, reason="reduce access")
     results = await asyncio.gather(*(client.patch("/api/v1/settings/users/"+ident, json=change) for ident in ("one","two")))
     assert sum(r.status_code == 200 for r in results) == 1
     async with auth_env[2]() as session:
@@ -188,3 +188,59 @@ async def test_job_list_identity_cursors_and_activity_are_owner_only(auth_env):
         assert (await other.get("/api/v1/jobs",params={"limit":1,"cursor":page["next_cursor"]})).status_code == 422
         assert (await other.get("/api/v1/jobs/"+created["id"]+"/activity")).status_code == 404
         assert (await other.get("/api/v1/jobs/"+created["id"])).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_user_edit_observed_state_protects_disabled_account(auth_env):
+    client = await sign_in(auth_env, "admin", "admin")
+    await add_user(auth_env[2], id="staff", role="operator")
+    path = "/api/v1/settings/users/staff"
+    initial = dict(role="operator", disabled=False)
+    patch = dict(**initial, observed=initial, reason="access review")
+    assert (await client.patch(path, json={**patch, "disabled": True})).status_code == 200
+    assert (await client.patch(path, json={**patch, "role": "viewer"})).status_code == 409
+    current = next(x for x in (await client.get("/api/v1/settings/users")).json()["items"] if x["id"] == "staff")
+    assert current["disabled"] and current["role"] == "operator"
+    assert (await client.patch(path, json={**patch, "role": "viewer", "disabled": True,
+        "observed": {"role": current["role"], "disabled": True}})).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_legacy_manifest_coverage_requires_partial(auth_env):
+    from app.models.articles import import_manifests
+    client = await sign_in(auth_env, "viewer", "viewer")
+    async with auth_env[2]() as session, session.begin():
+        for state in ("pending", "failed"):
+            await session.execute(import_manifests.insert().values(id=state, path_id=state,
+                file_hash=state, status=state, coverage={}))
+    items = (await client.get("/api/v1/imports/coverage")).json()["items"]
+    assert len(items) == 2 and all(item["coverage"]["partial"] is True for item in items)
+
+
+@pytest.mark.asyncio
+async def test_storage_resource_clock_matches_its_collector(auth_env, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from httpx import AsyncClient, MockTransport, Response
+    from app.queries.prometheus import read_metrics
+    now = datetime.now(timezone.utc)
+    old = now - timedelta(hours=1)
+    def sample(name, value, target, **labels):
+        return {"metric": {"__name__":name, "instance":target, **labels},
+                "value": [now.timestamp(), str(value)]}
+    series = [sample("pipeline_collector_process_cpu_seconds", 72, "old"),
+              sample("pipeline_storage_bytes", 0, "fresh", storage="parquet_free")]
+    for target, clock in (("old", old), ("fresh", now)):
+        series.extend([sample("pipeline_collector_fresh", 1, target),
+                       sample("pipeline_collector_observed_timestamp_seconds", clock.timestamp(), target)])
+    async def measured(*args):
+        transport = MockTransport(lambda _: Response(200, json={"status":"success", "data":{"result":series}}))
+        async with AsyncClient(transport=transport) as http:
+            return await read_metrics("http://fixture", "storage_status", now=now, client=http)
+    monkeypatch.setattr("app.api.storage.read_metrics", measured)
+    client = await sign_in(auth_env, "viewer", "viewer")
+    resources = {r["id"]: r for r in (await client.get("/api/v1/storage")).json()["items"]}
+    cpu = resources["collector_cpu"]
+    assert cpu["value"] is None and datetime.fromisoformat(cpu["observed_at"]) == old
+    archive = resources["parquet_free"]
+    assert archive["value"] == 0 and datetime.fromisoformat(archive["observed_at"]) == now
+    assert resources["checkpoint_free"]["observed_at"] is None

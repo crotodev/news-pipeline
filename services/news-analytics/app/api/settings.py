@@ -180,6 +180,8 @@ async def change_user(ident: str, spec: UserChange, request: Request, actor=Depe
     row = (await session.execute(select(*PUBLIC_USER).where(users.c.id == ident).with_for_update())).mappings().one_or_none()
     if not row:
         raise Problem(404, "user_missing", "Account unavailable")
+    if row["role"] != spec.observed.role or row["disabled"] != spec.observed.disabled:
+        conflict()
     if row["role"] == "admin" and not row["disabled"] and (spec.role != "admin" or spec.disabled):
         other = await session.scalar(select(users.c.id).where(users.c.id != ident, users.c.role == "admin",
             users.c.disabled.is_(False), users.c.bootstrap_pending.is_(False)).limit(1))

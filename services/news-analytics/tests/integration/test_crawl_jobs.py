@@ -235,3 +235,23 @@ async def test_invalid_saved_crawl_schedule_can_pause_but_cannot_resume(auth_env
     if invalid=='invalid_payload': assert paused.json()['item']['spec'] is None
     resumed=await client.patch(path+'/'+row['id'],json={'paused':False})
     assert resumed.status_code==422,resumed.text
+
+
+@pytest.mark.asyncio
+async def test_schedule_confirmation_retries_create_once_per_owner(auth_env):
+    from app.models.access import audit_events
+    _, client, factory, _ = await configured(auth_env)
+    path = "/api/v1/operations/crawls/schedules"
+    headers = {"Idempotency-Key": "same-confirmation"}
+    spec = dict(spider="cnn", timezone="UTC", hour=2, minute=30)
+    first, retry = await asyncio.gather(*(client.post(path, json=spec, headers=headers) for _ in range(2)))
+    assert first.status_code == retry.status_code == 200
+    ident = first.json()["item"]["id"]
+    assert retry.json()["item"]["id"] == ident
+    assert (await client.post(path, json={**spec, "hour": 3}, headers=headers)).status_code == 409
+    await add_user(factory, id="second", role="operator")
+    client.headers["X-CSRF-Token"] = (await login(client, "second@example.test")).json()["csrf_token"]
+    assert (await client.post(path, json=spec, headers=headers)).json()["item"]["id"] != ident
+    async with factory() as session:
+        assert await session.scalar(select(func.count()).select_from(audit_events).where(
+            audit_events.c.action == "schedule.create", audit_events.c.target == ident)) == 1

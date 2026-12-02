@@ -1502,6 +1502,16 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccountAccess */
+        AccountAccess: {
+            /** Disabled */
+            disabled: boolean;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "viewer" | "analyst" | "operator" | "admin";
+        };
         /** AlertCatalog */
         AlertCatalog: {
             /** Analytics */
@@ -3522,10 +3532,7 @@ export interface components {
             latest?: string | null;
             /** Missing Clocks */
             missing_clocks?: boolean | null;
-            /**
-             * Partial
-             * @default true
-             */
+            /** Partial */
             partial: boolean;
             /** Quarantined */
             quarantined?: number | null;
@@ -5536,6 +5543,7 @@ export interface components {
         UserChange: {
             /** Disabled */
             disabled: boolean;
+            observed: components["schemas"]["AccountAccess"];
             /** Reason */
             reason: string;
             /**
@@ -8558,7 +8566,9 @@ export interface operations {
     create_schedule_api_v1_operations_crawls_schedules_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };

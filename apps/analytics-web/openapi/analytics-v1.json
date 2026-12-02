@@ -1,6 +1,31 @@
 {
   "components": {
     "schemas": {
+      "AccountAccess": {
+        "additionalProperties": false,
+        "properties": {
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "role": {
+            "enum": [
+              "viewer",
+              "analyst",
+              "operator",
+              "admin"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "disabled"
+        ],
+        "title": "AccountAccess",
+        "type": "object"
+      },
       "AlertCatalog": {
         "properties": {
           "analytics": {
@@ -5502,7 +5527,6 @@
             "title": "Missing Clocks"
           },
           "partial": {
-            "default": true,
             "title": "Partial",
             "type": "boolean"
           },
@@ -5541,6 +5565,9 @@
             "title": "Rows Total"
           }
         },
+        "required": [
+          "partial"
+        ],
         "title": "ImportClock",
         "type": "object"
       },
@@ -10982,6 +11009,9 @@
             "title": "Disabled",
             "type": "boolean"
           },
+          "observed": {
+            "$ref": "#/components/schemas/AccountAccess"
+          },
           "reason": {
             "maxLength": 160,
             "minLength": 1,
@@ -11003,6 +11033,7 @@
         "required": [
           "role",
           "disabled",
+          "observed",
           "reason"
         ],
         "title": "UserChange",
@@ -15317,6 +15348,26 @@
       },
       "post": {
         "operationId": "create_schedule_api_v1_operations_crawls_schedules_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

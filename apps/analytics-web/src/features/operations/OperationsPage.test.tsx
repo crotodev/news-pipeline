@@ -163,3 +163,31 @@ it.each([
     expect(screen.getByText("47")).toBeVisible();
   },
 );
+
+it("requires a completed manifest with explicit clock coverage to show completion", async () => {
+  const manifests = [
+    { status: "pending", coverage: {} },
+    { status: "failed", coverage: { partial: false } },
+    { status: "completed", coverage: { partial: false } },
+    {
+      status: "completed",
+      coverage: {
+        partial: false,
+        complete_through: "2026-10-17T12:00:00Z",
+        complete_through_scope: "catalog_files_only",
+      },
+    },
+  ].map((m, i) => ({
+    ...m,
+    id: String(i),
+    path_id: "archive-" + i,
+    row_cursor: 1,
+  }));
+  mountOperations(<OperationsPage />, "/operations", (url) => {
+    if (url.endsWith("/me")) return undefined;
+    return json({ items: url.endsWith("/imports/coverage") ? manifests : [] });
+  });
+  await screen.findByText("archive-3");
+  expect(screen.getAllByText(/Catalog file complete/)).toHaveLength(1);
+  expect(screen.getAllByText(/Partial coverage/)).toHaveLength(3);
+});
