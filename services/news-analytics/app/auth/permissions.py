@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from fastapi import Depends
+from app.db import get_session
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +31,14 @@ def require_permission(permission: Permission):
     async def dependency(principal: Principal = Depends(current_user)) -> Principal:
         enforce_permission(principal, permission)
         return principal
+    return dependency
+
+
+def released_actor(permission):
+    """Release the authentication transaction before a handler acquires an owned session."""
+    async def dependency(actor=Depends(require_permission(permission)), session: AsyncSession=Depends(get_session)):
+        await session.rollback()
+        return actor
     return dependency
 
 

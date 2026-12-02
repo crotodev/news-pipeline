@@ -242,6 +242,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Audit Page */
+        get: operations["audit_page_api_v1_audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -568,6 +585,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Jobs */
+        get: operations["list_jobs_api_v1_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/{id}": {
         parameters: {
             query?: never;
@@ -577,6 +611,23 @@ export interface paths {
         };
         /** Read Job */
         get: operations["read_job_api_v1_jobs__id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Activity */
+        get: operations["activity_api_v1_jobs__id__activity_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1083,6 +1134,58 @@ export interface paths {
         patch: operations["pause_schedule_api_v1_schedules__id__patch"];
         trace?: never;
     };
+    "/api/v1/settings/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Integrations */
+        get: operations["integrations_api_v1_settings_integrations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preferences */
+        get: operations["preferences_api_v1_settings_preferences_get"];
+        /** Save Preferences */
+        put: operations["save_preferences_api_v1_settings_preferences_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/preferences/theme": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Save Theme */
+        patch: operations["save_theme_api_v1_settings_preferences_theme_patch"];
+        trace?: never;
+    };
     "/api/v1/settings/retention": {
         parameters: {
             query?: never;
@@ -1090,14 +1193,84 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Retention Policy */
-        get: operations["retention_policy_api_v1_settings_retention_get"];
+        /** Retention */
+        get: operations["retention_api_v1_settings_retention_get"];
+        /** Save Retention */
+        put: operations["save_retention_api_v1_settings_retention_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sources */
+        get: operations["sources_api_v1_settings_sources_get"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/sources/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Source */
+        put: operations["save_source_api_v1_settings_sources__source_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Users */
+        get: operations["list_users_api_v1_settings_users_get"];
+        put?: never;
+        /** Create User */
+        post: operations["create_user_api_v1_settings_users_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/users/{ident}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change User */
+        patch: operations["change_user_api_v1_settings_users__ident__patch"];
         trace?: never;
     };
     "/api/v1/silences": {
@@ -1144,6 +1317,23 @@ export interface paths {
         };
         /** Sources */
         get: operations["sources_api_v1_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Storage */
+        get: operations["storage_api_v1_storage_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2145,6 +2335,78 @@ export interface components {
              */
             sort: string;
         };
+        /** Attempt */
+        Attempt: {
+            /** Attempt */
+            attempt: number;
+            /** Finished At */
+            finished_at: string | null;
+            /** Outcome */
+            outcome: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
+        /** AuditItem */
+        AuditItem: {
+            /** Action */
+            action: string;
+            /** Actor Id */
+            actor_id: string | null;
+            /** After Redacted */
+            after_redacted: {
+                [key: string]: unknown;
+            } | null;
+            /** Before Redacted */
+            before_redacted: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Reason */
+            reason: string | null;
+            /** Request Id */
+            request_id: string;
+            /** Target */
+            target: string;
+        };
+        /** AuditPage */
+        AuditPage: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Has More */
+            has_more: boolean;
+            /** Items */
+            items: components["schemas"]["AuditItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Observed At */
+            observed_at: string | null;
+            /** Refresh Required */
+            refresh_required: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Warnings */
+            warnings: string[];
+            /** Watermark */
+            watermark: string;
+            /**
+             * Watermark Scope
+             * @default database
+             * @constant
+             */
+            watermark_scope: "database";
+        };
         /** BatchDetail */
         BatchDetail: {
             /**
@@ -2213,6 +2475,28 @@ export interface components {
         };
         /** CancelRequest */
         CancelRequest: Record<string, never>;
+        /** Catalog */
+        Catalog: {
+            /** Items */
+            items: components["schemas"]["CatalogItem"][];
+            /** Request Id */
+            request_id: string;
+        };
+        /** CatalogItem */
+        CatalogItem: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "legacy" | "committed";
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "raw" | "enriched";
+        };
         /** CatalogResponse */
         CatalogResponse: {
             /**
@@ -2342,6 +2626,56 @@ export interface components {
              * @enum {string}
              */
             reason: "investigation" | "recovery" | "model_validation";
+        };
+        /** CountSnapshot */
+        CountSnapshot: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            coverage: components["schemas"]["SnapshotCoverage"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Definition Version */
+            definition_version: string;
+            /** Dimension Key */
+            dimension_key: string;
+            /**
+             * Grain
+             * @enum {string}
+             */
+            grain: "receipt" | "revision";
+            /** Model Version Id */
+            model_version_id: string;
+            /** Source Watermark */
+            source_watermark: string;
+            /** Sums */
+            sums: {
+                [key: string]: number;
+            };
+            /**
+             * Time Basis
+             * @constant
+             */
+            time_basis: "received";
+            /**
+             * Time Bucket
+             * Format: date-time
+             */
+            time_bucket: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Window End
+             * Format: date-time
+             */
+            window_end: string;
         };
         /** CrawlCapability */
         CrawlCapability: {
@@ -3138,21 +3472,78 @@ export interface components {
             /** Request Id */
             request_id: string;
         };
-        /** HistoryPage */
-        HistoryPage: {
+        /** HistoryScope */
+        HistoryScope: {
+            /**
+             * Complete
+             * @constant
+             */
+            complete: false;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "catalog_files" | "retained_database_count_snapshots";
+        };
+        /** IdentityResponse */
+        IdentityResponse: {
+            /** Csrf Token */
+            csrf_token: string;
+            /**
+             * Density
+             * @default comfortable
+             */
+            density: string;
+            /** Permissions */
+            permissions: string[];
+            /** Request Id */
+            request_id: string;
+            /** Theme */
+            theme?: string | null;
+            /** Timezone */
+            timezone: string;
+            user: components["schemas"]["UserResponse"];
+        };
+        /** ImportClock */
+        ImportClock: {
+            /** Catalog Id */
+            catalog_id?: string | null;
+            /** Certification */
+            certification?: string | null;
+            /** Complete Through */
+            complete_through?: string | null;
+            /** Complete Through Scope */
+            complete_through_scope?: string | null;
+            /** Earliest */
+            earliest?: string | null;
+            /** Error Code */
+            error_code?: string | null;
+            /** Latest */
+            latest?: string | null;
+            /** Missing Clocks */
+            missing_clocks?: boolean | null;
+            /**
+             * Partial
+             * @default true
+             */
+            partial: boolean;
+            /** Quarantined */
+            quarantined?: number | null;
+            /** Received At */
+            received_at?: string | null;
+            /** Rows Total */
+            rows_total?: number | null;
+        };
+        /** ImportHistory */
+        ImportHistory: {
             /**
              * As Of
              * Format: date-time
              */
             as_of: string;
-            /** Coverage */
-            coverage: {
-                [key: string]: unknown;
-            };
+            coverage: components["schemas"]["HistoryScope"];
             /** Items */
-            items: {
-                [key: string]: unknown;
-            }[];
+            items: components["schemas"]["Manifest"][];
             /** Next Cursor */
             next_cursor: string | null;
             /** Observed At */
@@ -3161,18 +3552,6 @@ export interface components {
             request_id: string;
             /** Warnings */
             warnings: string[];
-        };
-        /** IdentityResponse */
-        IdentityResponse: {
-            /** Csrf Token */
-            csrf_token: string;
-            /** Permissions */
-            permissions: string[];
-            /** Request Id */
-            request_id: string;
-            /** Timezone */
-            timezone: string;
-            user: components["schemas"]["UserResponse"];
         };
         /** ImportRequest */
         ImportRequest: {
@@ -3241,6 +3620,39 @@ export interface components {
              */
             updated_at: string;
         };
+        /** IntegrationStatus */
+        IntegrationStatus: {
+            /** Alert Destinations */
+            alert_destinations: string[];
+            /** Artifact Storage Configured */
+            artifact_storage_configured: boolean;
+            /** Crawl Workers */
+            crawl_workers: string[];
+            /** Import Catalog */
+            import_catalog: string[];
+            /** Prometheus Configured */
+            prometheus_configured: boolean;
+            /** Request Id */
+            request_id: string;
+        };
+        /** JobActivity */
+        JobActivity: {
+            /** History */
+            history: components["schemas"]["Attempt"][];
+            item: components["schemas"]["JobItem"];
+            /** Last Chunk Artifacts */
+            last_chunk_artifacts: number | null;
+            /** Last Chunk Payloads */
+            last_chunk_payloads: number | null;
+            /** Progress */
+            progress: {
+                [key: string]: number;
+            };
+            /** Request Id */
+            request_id: string;
+            /** Worker Outcome */
+            worker_outcome: string | null;
+        };
         /** JobItem */
         JobItem: {
             /** Artifact Id */
@@ -3277,6 +3689,36 @@ export interface components {
          * @enum {string}
          */
         JobKind: "export" | "report" | "crawl" | "replay" | "import" | "retention" | "alert_evaluation" | "alert_delivery";
+        /** JobPage */
+        JobPage: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Has More */
+            has_more: boolean;
+            /** Items */
+            items: components["schemas"]["JobItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Observed At */
+            observed_at: string | null;
+            /** Refresh Required */
+            refresh_required: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Warnings */
+            warnings: string[];
+            /** Watermark */
+            watermark: string;
+            /**
+             * Watermark Scope
+             * @default database
+             * @constant
+             */
+            watermark_scope: "database";
+        };
         /** JobResponse */
         JobResponse: {
             item: components["schemas"]["JobItem"];
@@ -3425,6 +3867,25 @@ export interface components {
             request_id: string;
             /** Status */
             status: string;
+        };
+        /** Manifest */
+        Manifest: {
+            coverage: components["schemas"]["ImportClock"];
+            /** File Hash */
+            file_hash: string;
+            /** Id */
+            id: string;
+            /** Path Id */
+            path_id: string;
+            /** Row Cursor */
+            row_cursor: number;
+            /** Status */
+            status: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** MatrixCell */
         MatrixCell: {
@@ -3777,6 +4238,98 @@ export interface components {
         PauseRequest: {
             /** Paused */
             paused: boolean;
+        };
+        /** PolicyResponse */
+        PolicyResponse: {
+            /** Artifact Expiry Permitted */
+            artifact_expiry_permitted: boolean;
+            /** Minimum Raw Payload Days */
+            minimum_raw_payload_days: number | null;
+            policy: components["schemas"]["PolicyView"];
+            /** Request Id */
+            request_id: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "startup" | "administrator";
+            /** Version */
+            version: number;
+        };
+        /** PolicyView */
+        PolicyView: {
+            /** Aggregate Definition */
+            aggregate_definition: string;
+            /** Aggregate Dimensions */
+            aggregate_dimensions: string[];
+            /** Aggregate Grains */
+            aggregate_grains: ("receipt" | "revision")[];
+            /**
+             * Aggregate Semantics
+             * @constant
+             */
+            aggregate_semantics: "snapshot";
+            /**
+             * Aggregate Time Basis
+             * @constant
+             */
+            aggregate_time_basis: "received";
+            /**
+             * Article Detail
+             * @constant
+             */
+            article_detail: "blocked_unaggregated_queries";
+            /**
+             * Artifacts
+             * @enum {string}
+             */
+            artifacts: "enabled" | "disabled";
+            /** Chunk Rows */
+            chunk_rows: number;
+            /**
+             * Live Dashboard Substitution
+             * @constant
+             */
+            live_dashboard_substitution: false;
+            /**
+             * Operational Events
+             * @constant
+             */
+            operational_events: "blocked_explanatory_evidence";
+            /**
+             * Raw Payload
+             * @enum {string}
+             */
+            raw_payload: "enabled" | "disabled";
+            /** Raw Payload Days */
+            raw_payload_days: number | null;
+            /**
+             * Replay After Payload Expiry
+             * @constant
+             */
+            replay_after_payload_expiry: "unavailable";
+            /** Retained */
+            retained: string;
+        };
+        /** Preferences */
+        Preferences: {
+            /**
+             * Density
+             * @default comfortable
+             * @enum {string}
+             */
+            density: "comfortable" | "compact";
+            /**
+             * Theme
+             * @default system
+             * @enum {string}
+             */
+            theme: "system" | "light" | "dark";
+            /**
+             * Timezone
+             * @default UTC
+             */
+            timezone: string;
         };
         /** PreviewRequest */
         PreviewRequest: {
@@ -4174,6 +4727,17 @@ export interface components {
         };
         /** RetentionPayload */
         RetentionPayload: Record<string, never>;
+        /** RetentionWrite */
+        RetentionWrite: {
+            /** Artifacts */
+            artifacts: boolean;
+            /** Raw Payload Days */
+            raw_payload_days: number | null;
+            /** Reason */
+            reason: string;
+            /** Version */
+            version: number;
+        };
         /** RetryRequest */
         RetryRequest: {
             /**
@@ -4696,6 +5260,70 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** SnapshotCoverage */
+        SnapshotCoverage: {
+            /** Article Bodies */
+            article_bodies: string;
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /**
+             * Complete Through
+             * Format: date-time
+             */
+            complete_through: string;
+            /** Complete Through Scope */
+            complete_through_scope: string;
+            /** Detail Rows */
+            detail_rows: string;
+            /** Dimensions */
+            dimensions: string;
+            /**
+             * Expiry Cutoff
+             * Format: date-time
+             */
+            expiry_cutoff: string;
+            /** Filters */
+            filters: string;
+            /** Late Observations */
+            late_observations: string;
+            /** Model Cohort */
+            model_cohort: string;
+            /** Observed At */
+            observed_at: string | null;
+            /** Parity Verified */
+            parity_verified: boolean;
+            /** Raw Payload */
+            raw_payload: string;
+            /**
+             * Semantics
+             * @constant
+             */
+            semantics: "snapshot";
+            /** Source Coverage */
+            source_coverage: string;
+        };
+        /** SnapshotHistory */
+        SnapshotHistory: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            coverage: components["schemas"]["HistoryScope"];
+            /** Items */
+            items: components["schemas"]["CountSnapshot"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Observed At */
+            observed_at: string | null;
+            /** Request Id */
+            request_id: string;
+            /** Warnings */
+            warnings: string[];
+        };
         /** SourceInterval */
         SourceInterval: {
             /** End Minute */
@@ -4723,6 +5351,33 @@ export interface components {
              */
             timezone: string;
         };
+        /** SourceSetting */
+        SourceSetting: {
+            expected_schedule: components["schemas"]["SourceSchedule"] | null;
+            /** Freshness Threshold */
+            freshness_threshold: number | null;
+            /** Source Id */
+            source_id: string;
+            /** Version */
+            version: number;
+        };
+        /** SourceSettings */
+        SourceSettings: {
+            /** Items */
+            items: components["schemas"]["SourceSetting"][];
+            /** Request Id */
+            request_id: string;
+        };
+        /** SourceWrite */
+        SourceWrite: {
+            expected_schedule: components["schemas"]["SourceSchedule"];
+            /** Freshness Threshold */
+            freshness_threshold: number;
+            /** Reason */
+            reason: string;
+            /** Version */
+            version: number;
+        };
         /** StageView */
         StageView: {
             /** Id */
@@ -4731,6 +5386,49 @@ export interface components {
             observed_at: string | null;
             /** State */
             state: string;
+        };
+        /** StorageItem */
+        StorageItem: {
+            /** Detail */
+            detail: string | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Observed At */
+            observed_at: string | null;
+            /** Reachability */
+            reachability: string | null;
+            /** State */
+            state: string;
+            /** Unit */
+            unit: string | null;
+            /** Value */
+            value: number | null;
+        };
+        /** StoragePage */
+        StoragePage: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["StorageItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Refresh Required */
+            refresh_required: boolean;
+            /** Request Id */
+            request_id: string;
+        };
+        /** ThemeChange */
+        ThemeChange: {
+            /**
+             * Theme
+             * @enum {string}
+             */
+            theme: "system" | "light" | "dark";
         };
         /** TimeBucketing */
         TimeBucketing: {
@@ -4834,6 +5532,65 @@ export interface components {
             evidence: components["schemas"]["Evidence"];
             rule: components["schemas"]["RuleWrite"];
         };
+        /** UserChange */
+        UserChange: {
+            /** Disabled */
+            disabled: boolean;
+            /** Reason */
+            reason: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "viewer" | "analyst" | "operator" | "admin";
+        };
+        /** UserCreate */
+        UserCreate: {
+            /** Email */
+            email: string;
+            /**
+             * Initial Password
+             * Format: password
+             */
+            initial_password: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "viewer" | "analyst" | "operator" | "admin";
+        };
+        /** UserList */
+        UserList: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Has More */
+            has_more: boolean;
+            /** Items */
+            items: components["schemas"]["UserSetting"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Observed At */
+            observed_at: string | null;
+            /** Refresh Required */
+            refresh_required: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Warnings */
+            warnings: string[];
+            /** Watermark */
+            watermark: string;
+            /**
+             * Watermark Scope
+             * @default database
+             * @constant
+             */
+            watermark_scope: "database";
+        };
         /** UserResponse */
         UserResponse: {
             /** Email */
@@ -4842,6 +5599,22 @@ export interface components {
             id: string;
             /** Role */
             role: string;
+        };
+        /** UserSetting */
+        UserSetting: {
+            /** Bootstrap Pending */
+            bootstrap_pending: boolean;
+            /** Disabled */
+            disabled: boolean;
+            /** Email */
+            email: string;
+            /** Id */
+            id: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "viewer" | "analyst" | "operator" | "admin";
         };
         /** ValidationError */
         ValidationError: {
@@ -5897,6 +6670,41 @@ export interface operations {
             };
         };
     };
+    audit_page_api_v1_audit_get: {
+        parameters: {
+            query?: {
+                actor_id?: string | null;
+                action?: string | null;
+                target?: string | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     login_api_v1_auth_login_post: {
         parameters: {
             query?: never;
@@ -6409,7 +7217,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Catalog"];
                 };
             };
         };
@@ -6432,7 +7240,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HistoryPage"];
+                    "application/json": components["schemas"]["ImportHistory"];
                 };
             };
             /** @description Validation Error */
@@ -6915,6 +7723,83 @@ export interface operations {
             };
         };
     };
+    list_jobs_api_v1_jobs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     read_job_api_v1_jobs__id__get: {
         parameters: {
             query?: never;
@@ -6933,6 +7818,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
+    activity_api_v1_jobs__id__activity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobActivity"];
                 };
             };
             /** @description Unauthorized */
@@ -8382,7 +9343,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HistoryPage"];
+                    "application/json": components["schemas"]["SnapshotHistory"];
                 };
             };
             /** @description Validation Error */
@@ -8627,7 +9588,7 @@ export interface operations {
             };
         };
     };
-    retention_policy_api_v1_settings_retention_get: {
+    integrations_api_v1_settings_integrations_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -8642,7 +9603,301 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["IntegrationStatus"];
+                };
+            };
+        };
+    };
+    preferences_api_v1_settings_preferences_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preferences"];
+                };
+            };
+        };
+    };
+    save_preferences_api_v1_settings_preferences_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Preferences"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preferences"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_theme_api_v1_settings_preferences_theme_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThemeChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeChange"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retention_api_v1_settings_retention_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyResponse"];
+                };
+            };
+        };
+    };
+    save_retention_api_v1_settings_retention_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetentionWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sources_api_v1_settings_sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceSettings"];
+                };
+            };
+        };
+    };
+    save_source_api_v1_settings_sources__source_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceSetting"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_users_api_v1_settings_users_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_user_api_v1_settings_users_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSetting"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_user_api_v1_settings_users__ident__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ident: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSetting"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -8895,6 +10150,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunPage"];
+                };
+            };
+        };
+    };
+    storage_api_v1_storage_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoragePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

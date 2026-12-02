@@ -39,6 +39,8 @@ class IdentityResponse(BaseModel):
     user: UserResponse
     permissions: list[str]
     timezone: str
+    theme: str | None = None
+    density: str = 'comfortable'
     csrf_token: str
 
 
@@ -104,8 +106,10 @@ async def logout(request: Request, response: Response, principal: Principal = De
 @router.get("/me", response_model=IdentityResponse)
 async def me(request: Request, principal: Principal = Depends(require_permission("read")),
              session: AsyncSession = Depends(get_session)):
-    timezone = (await session.execute(select(user_preferences.c.timezone).where(user_preferences.c.user_id == principal.id))).scalar_one_or_none()
+    prefs = (await session.execute(select(user_preferences.c.timezone, user_preferences.c.theme, user_preferences.c.preferences)
+                                   .where(user_preferences.c.user_id == principal.id))).mappings().one_or_none()
     return IdentityResponse(request_id=request.state.request_id,
         user=UserResponse(id=principal.id, email=principal.email, role=principal.role),
-        permissions=list(ROLE_PERMISSIONS[principal.role]), timezone=timezone or "UTC",
+        permissions=list(ROLE_PERMISSIONS[principal.role]), timezone=prefs["timezone"] if prefs else "UTC",
+        theme=prefs["theme"] if prefs else None, density=prefs["preferences"].get("density", "comfortable") if prefs else "comfortable",
         csrf_token=csrf_token(request.cookies[COOKIE_NAME], request.app.state.settings))

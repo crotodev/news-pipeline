@@ -93,6 +93,22 @@ export function AppShell() {
     [theme, setTheme] = useState<Theme>(savedTheme),
     [menu, setMenu] = useState(false),
     [logoutError, setLogoutError] = useState("");
+  const [themeError, setThemeError] = useState("");
+  useEffect(() => {
+    if (identity?.theme && ["system", "dark", "light"].includes(identity.theme)) {
+      setTheme(identity.theme as Theme);
+    }
+    document.documentElement.dataset.density = identity?.density || "comfortable";
+  }, [identity]);
+  async function changeTheme(value: Theme) {
+    setTheme(value);
+    setThemeError("");
+    try {
+      await api.request("/settings/preferences/theme", { method: "PATCH", body: JSON.stringify({ theme: value }) });
+    } catch {
+      setThemeError("Theme changed locally. Your account preference could not be saved.");
+    }
+  }
   const previousPath = useRef(location.pathname);
   const filters = readFilters(params, location.pathname, identity?.timezone);
   const sourceValue = filters.sources.join(", ");
@@ -228,13 +244,14 @@ export function AppShell() {
               <select
                 aria-label="Theme"
                 value={theme}
-                onChange={(e) => setTheme(e.target.value as Theme)}
+                onChange={(e) => void changeTheme(e.target.value as Theme)}
               >
                 <option value="system">System</option>
                 <option value="light">Light</option>
                 <option value="dark">Dark</option>
               </select>
             </label>
+            {themeError && <span role="alert">{themeError}</span>}
           </div>
         </header>
         <section className="filterbar" aria-label="Global filters">

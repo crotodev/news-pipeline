@@ -36,6 +36,14 @@ def render(snapshot, *, now=None, freshness_s=30):
     sample("pipeline_collector_fresh",int(fresh))
     sample("pipeline_collector_process_start_time_seconds",STARTED)
     sample("pipeline_collector_process_cpu_seconds",time.process_time())
+    # Linux exposes current process RSS without privileged host/container access.
+    try:
+        import os
+        with open("/proc/self/statm", encoding="ascii") as status:
+            pages = int(status.read(128).split()[1])
+        sample("pipeline_collector_process_resident_bytes", pages * os.sysconf("SC_PAGE_SIZE"))
+    except (OSError, ValueError, IndexError, AttributeError):
+        pass
     if snapshot:
         sample("pipeline_collector_observed_timestamp_seconds",snapshot.observed_at.timestamp())
     if fresh:

@@ -6,6 +6,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.config import RetentionPolicy
 from app.models.articles import ingest_receipts
 from app.models.history import analytics_rollups
+from app.models.access import integration_settings
 from app.jobs.handlers import HandlerSpec,JobKind,RetryPolicy,RetryableJobError
 from sqlalchemy.exc import DBAPIError
 from app.jobs.store import jobs,JobStore
@@ -19,8 +20,32 @@ class RetentionPayload(BaseModel):
     model_config=ConfigDict(extra='forbid')
 
 
-def policy_state(settings):
-    policy=settings.retention_policy
+RETENTION_ID = "retention-byte-expiry"
+
+
+async def effective_policy(session, settings, *, lock=False):
+    """A real row fences first-time edits as well as edits between worker chunks."""
+    table = integration_settings
+    statement = select(table.c.public_config, table.c.version, table.c.enabled).where(table.c.id == RETENTION_ID)
+    if lock:
+        await session.execute(insert(table).values(id=RETENTION_ID, kind="retention", enabled=False,
+            public_config={}, version=1).on_conflict_do_nothing(index_elements=[table.c.id]))
+        statement = statement.with_for_update()
+    row = (await session.execute(statement)).mappings().one_or_none()
+    startup = settings.retention_policy
+    if not row or not row["enabled"]:
+        return startup, 0
+    saved = row["public_config"]
+    # A later deployment can lower the capabilities granted to this policy.
+    days = saved["raw_payload_days"]
+    return startup.model_copy(update={
+        "raw_payload_days": max(startup.raw_payload_days, days) if startup.raw_payload_days and days else None,
+        "artifacts": startup.artifacts and saved["artifacts"],
+    }), row["version"]
+
+
+def policy_state(settings, policy=None):
+    policy=policy or settings.retention_policy
     return {'raw_payload':'enabled' if policy.raw_payload_days else 'disabled',
         'raw_payload_days':policy.raw_payload_days,'artifacts':'enabled' if policy.artifacts else 'disabled',
         'article_detail':'blocked_unaggregated_queries','operational_events':'blocked_explanatory_evidence',
@@ -87,6 +112,10 @@ async def run_retention(context,payload,settings,storage):
                 await session.execute(select(func.set_config("statement_timeout",str(settings.analytics_timeout_ms),True)))
                 await context.lock_effect(session)
                 await session.execute(select(func.pg_advisory_xact_lock(270027)))
+                policy, _ = await effective_policy(session, settings, lock=True)
+                if not (policy.raw_payload_days or policy.artifacts):
+                    await session.commit()
+                    return None
                 now=await session.scalar(select(func.clock_timestamp()))
                 cutoff=now-timedelta(days=policy.raw_payload_days or 3650)
                 count=0
@@ -110,7 +139,7 @@ async def run_retention(context,payload,settings,storage):
                     await context.lock_effect(session)
                     artifact_count=await expire_artifacts(session,storage.root(),policy.chunk_rows,context)
                 await session.execute(update(jobs).where(jobs.c.id==context.lease.id).values(result={
-                    'policy':policy_state(settings),'last_chunk_payloads':count,'last_chunk_artifacts':artifact_count,
+                    'policy':policy_state(settings, policy),'last_chunk_payloads':count,'last_chunk_artifacts':artifact_count,
                     'cutoff':cutoff.isoformat()},updated_at=func.now()))
                 if count or artifact_count:
                     await record_audit(session,actor_id=None,action='retention.expire_bytes',target='history',request_id=context.lease.id,
@@ -137,6 +166,9 @@ async def enqueue_due(factory,registry,settings):
     if not policy.owner_id or not (policy.raw_payload_days or policy.artifacts):return 0
     from app.jobs.alerts import schedule_actor
     async with factory() as session,session.begin():
+        policy, _ = await effective_policy(session, settings, lock=True)
+        if not (policy.raw_payload_days or policy.artifacts):
+            return 0
         now=await session.scalar(select(func.clock_timestamp()))
         actor=await schedule_actor(session,policy.owner_id)
         await JobStore(factory,registry).enqueue(actor,JobKind.RETENTION,{},

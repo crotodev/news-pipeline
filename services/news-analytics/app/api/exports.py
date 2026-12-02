@@ -3,7 +3,7 @@ from datetime import datetime,timezone
 from fastapi import APIRouter,Depends,Request,Header
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.auth.permissions import require_permission
+from app.auth.permissions import released_actor
 from app.db import get_session
 from app.api.jobs import JobResponse,store
 from app.jobs.handlers import JobKind
@@ -11,12 +11,6 @@ from app.jobs.exports import ExportRequest,ExportPayload,resolve_export
 from app.api.problems import Problem
 
 router=APIRouter(prefix='/api/v1')
-
-def released_actor(permission):
-    async def dependency(actor=Depends(require_permission(permission)),session: AsyncSession=Depends(get_session)):
-        await session.rollback()
-        return actor
-    return dependency
 
 @router.post('/exports',response_model=JobResponse)
 async def create_export(spec:ExportRequest,request:Request,actor=Depends(released_actor('analyze')),

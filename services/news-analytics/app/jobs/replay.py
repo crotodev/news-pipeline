@@ -151,7 +151,7 @@ async def materialize(store,actor,spec,key,request_id,settings):
                 id=actual_id;payload=payload.model_copy(update={'selection_digest':selection(items)})
             await session.execute(update(jobs).where(jobs.c.id==id).values(state='preview',payload=payload.model_dump(),payload_hash=digest(payload.model_dump())))
             await session.execute(job_items.insert(),items)
-            await record_audit(session,actor_id=actor.id,action='replay.preview',target=id,request_id=request_id,after={'count':len(items),'state':'preview'})
+            await record_audit(session,actor_id=actor.id,action='replay.preview',target=id,request_id=request_id,reason='selection_preview',after={'count':len(items),'state':'preview'})
         items=(await session.execute(select(job_items).where(job_items.c.job_id==id).order_by(job_items.c.item_id))).mappings().all()
         now=await session.scalar(select(func.clock_timestamp()))
         return {'request_id':request_id,'preview_id':id,'preview_token':sign(binding(id,actor,payload),settings.session_secret.get_secret_value()),

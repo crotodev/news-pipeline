@@ -13,7 +13,11 @@ import { QualityPage } from "../features/quality/QualityPage";
 import { ModelsPage } from "../features/models/ModelsPage";
 import { ReportsPage } from "../features/reports/ReportsPage";
 import { AlertsPage } from "../features/alerts/AlertsPage";
+import { OperationsPage } from "../features/operations/OperationsPage";
+import { SettingsPage } from "../features/settings/SettingsPage";
 const operationsPages = {
+  operations: <OperationsPage />,
+  settings: <SettingsPage />,
   alerts: <AlertsPage />,
   reports: <ReportsPage />,
   models: <ModelsPage />,

@@ -2495,6 +2495,209 @@
         "title": "ArticlePage",
         "type": "object"
       },
+      "Attempt": {
+        "properties": {
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt",
+          "started_at",
+          "finished_at",
+          "outcome"
+        ],
+        "title": "Attempt",
+        "type": "object"
+      },
+      "AuditItem": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "after_redacted": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Redacted"
+          },
+          "before_redacted": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Redacted"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "actor_id",
+          "action",
+          "target",
+          "reason",
+          "request_id",
+          "before_redacted",
+          "after_redacted"
+        ],
+        "title": "AuditItem",
+        "type": "object"
+      },
+      "AuditPage": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "refresh_required": {
+            "title": "Refresh Required",
+            "type": "boolean"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "watermark": {
+            "title": "Watermark",
+            "type": "string"
+          },
+          "watermark_scope": {
+            "const": "database",
+            "default": "database",
+            "title": "Watermark Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "has_more",
+          "next_cursor",
+          "refresh_required",
+          "watermark",
+          "as_of",
+          "observed_at",
+          "warnings",
+          "items"
+        ],
+        "title": "AuditPage",
+        "type": "object"
+      },
       "BatchDetail": {
         "properties": {
           "as_of": {
@@ -2708,6 +2911,60 @@
         "additionalProperties": false,
         "properties": {},
         "title": "CancelRequest",
+        "type": "object"
+      },
+      "Catalog": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogItem"
+            },
+            "maxItems": 200,
+            "title": "Items",
+            "type": "array"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "items"
+        ],
+        "title": "Catalog",
+        "type": "object"
+      },
+      "CatalogItem": {
+        "properties": {
+          "format": {
+            "enum": [
+              "legacy",
+              "committed"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "raw",
+              "enriched"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "format",
+          "kind"
+        ],
+        "title": "CatalogItem",
         "type": "object"
       },
       "CatalogResponse": {
@@ -3012,6 +3269,96 @@
           "reason"
         ],
         "title": "ConfirmRequest",
+        "type": "object"
+      },
+      "CountSnapshot": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "const": "article_count"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/SnapshotCoverage"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "definition_version": {
+            "title": "Definition Version",
+            "type": "string"
+          },
+          "dimension_key": {
+            "title": "Dimension Key",
+            "type": "string"
+          },
+          "grain": {
+            "enum": [
+              "receipt",
+              "revision"
+            ],
+            "title": "Grain",
+            "type": "string"
+          },
+          "model_version_id": {
+            "title": "Model Version Id",
+            "type": "string"
+          },
+          "source_watermark": {
+            "title": "Source Watermark",
+            "type": "string"
+          },
+          "sums": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Sums",
+            "type": "object"
+          },
+          "time_basis": {
+            "const": "received",
+            "title": "Time Basis",
+            "type": "string"
+          },
+          "time_bucket": {
+            "format": "date-time",
+            "title": "Time Bucket",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "window_end": {
+            "format": "date-time",
+            "title": "Window End",
+            "type": "string"
+          }
+        },
+        "required": [
+          "definition_version",
+          "grain",
+          "time_basis",
+          "time_bucket",
+          "window_end",
+          "dimension_key",
+          "model_version_id",
+          "counts",
+          "sums",
+          "coverage",
+          "source_watermark",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "CountSnapshot",
         "type": "object"
       },
       "CrawlCapability": {
@@ -4987,7 +5334,217 @@
         "title": "HeartbeatResponse",
         "type": "object"
       },
-      "HistoryPage": {
+      "HistoryScope": {
+        "properties": {
+          "complete": {
+            "const": false,
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "scope": {
+            "enum": [
+              "catalog_files",
+              "retained_database_count_snapshots"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "complete"
+        ],
+        "title": "HistoryScope",
+        "type": "object"
+      },
+      "IdentityResponse": {
+        "properties": {
+          "csrf_token": {
+            "title": "Csrf Token",
+            "type": "string"
+          },
+          "density": {
+            "default": "comfortable",
+            "title": "Density",
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Permissions",
+            "type": "array"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "theme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserResponse"
+          }
+        },
+        "required": [
+          "request_id",
+          "user",
+          "permissions",
+          "timezone",
+          "csrf_token"
+        ],
+        "title": "IdentityResponse",
+        "type": "object"
+      },
+      "ImportClock": {
+        "properties": {
+          "catalog_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog Id"
+          },
+          "certification": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Certification"
+          },
+          "complete_through": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complete Through"
+          },
+          "complete_through_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complete Through Scope"
+          },
+          "earliest": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earliest"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest"
+          },
+          "missing_clocks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Clocks"
+          },
+          "partial": {
+            "default": true,
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "quarantined": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quarantined"
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At"
+          },
+          "rows_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows Total"
+          }
+        },
+        "title": "ImportClock",
+        "type": "object"
+      },
+      "ImportHistory": {
         "properties": {
           "as_of": {
             "format": "date-time",
@@ -4995,15 +5552,13 @@
             "type": "string"
           },
           "coverage": {
-            "additionalProperties": true,
-            "title": "Coverage",
-            "type": "object"
+            "$ref": "#/components/schemas/HistoryScope"
           },
           "items": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/Manifest"
             },
+            "maxItems": 200,
             "title": "Items",
             "type": "array"
           },
@@ -5048,45 +5603,10 @@
           "observed_at",
           "coverage",
           "warnings",
-          "items",
-          "next_cursor"
+          "next_cursor",
+          "items"
         ],
-        "title": "HistoryPage",
-        "type": "object"
-      },
-      "IdentityResponse": {
-        "properties": {
-          "csrf_token": {
-            "title": "Csrf Token",
-            "type": "string"
-          },
-          "permissions": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Permissions",
-            "type": "array"
-          },
-          "request_id": {
-            "title": "Request Id",
-            "type": "string"
-          },
-          "timezone": {
-            "title": "Timezone",
-            "type": "string"
-          },
-          "user": {
-            "$ref": "#/components/schemas/UserResponse"
-          }
-        },
-        "required": [
-          "request_id",
-          "user",
-          "permissions",
-          "timezone",
-          "csrf_token"
-        ],
-        "title": "IdentityResponse",
+        "title": "ImportHistory",
         "type": "object"
       },
       "ImportRequest": {
@@ -5289,6 +5809,132 @@
         "title": "IncidentItem",
         "type": "object"
       },
+      "IntegrationStatus": {
+        "properties": {
+          "alert_destinations": {
+            "items": {
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$",
+              "type": "string"
+            },
+            "title": "Alert Destinations",
+            "type": "array"
+          },
+          "artifact_storage_configured": {
+            "title": "Artifact Storage Configured",
+            "type": "boolean"
+          },
+          "crawl_workers": {
+            "items": {
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$",
+              "type": "string"
+            },
+            "title": "Crawl Workers",
+            "type": "array"
+          },
+          "import_catalog": {
+            "items": {
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$",
+              "type": "string"
+            },
+            "title": "Import Catalog",
+            "type": "array"
+          },
+          "prometheus_configured": {
+            "title": "Prometheus Configured",
+            "type": "boolean"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "alert_destinations",
+          "crawl_workers",
+          "import_catalog",
+          "artifact_storage_configured",
+          "prometheus_configured"
+        ],
+        "title": "IntegrationStatus",
+        "type": "object"
+      },
+      "JobActivity": {
+        "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/Attempt"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "item": {
+            "$ref": "#/components/schemas/JobItem"
+          },
+          "last_chunk_artifacts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Chunk Artifacts"
+          },
+          "last_chunk_payloads": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Chunk Payloads"
+          },
+          "progress": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "rows",
+                "total",
+                "elapsed_seconds"
+              ]
+            },
+            "title": "Progress",
+            "type": "object"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "worker_outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Outcome"
+          }
+        },
+        "required": [
+          "request_id",
+          "item",
+          "progress",
+          "worker_outcome",
+          "last_chunk_payloads",
+          "last_chunk_artifacts",
+          "history"
+        ],
+        "title": "JobActivity",
+        "type": "object"
+      },
       "JobItem": {
         "properties": {
           "artifact_id": {
@@ -5384,6 +6030,88 @@
         ],
         "title": "JobKind",
         "type": "string"
+      },
+      "JobPage": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "refresh_required": {
+            "title": "Refresh Required",
+            "type": "boolean"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "watermark": {
+            "title": "Watermark",
+            "type": "string"
+          },
+          "watermark_scope": {
+            "const": "database",
+            "default": "database",
+            "title": "Watermark Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "has_more",
+          "next_cursor",
+          "refresh_required",
+          "watermark",
+          "as_of",
+          "observed_at",
+          "warnings",
+          "items"
+        ],
+        "title": "JobPage",
+        "type": "object"
       },
       "JobResponse": {
         "properties": {
@@ -5745,6 +6473,49 @@
           "status"
         ],
         "title": "LogoutResponse",
+        "type": "object"
+      },
+      "Manifest": {
+        "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/ImportClock"
+          },
+          "file_hash": {
+            "title": "File Hash",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "path_id": {
+            "title": "Path Id",
+            "type": "string"
+          },
+          "row_cursor": {
+            "title": "Row Cursor",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path_id",
+          "file_hash",
+          "row_cursor",
+          "status",
+          "updated_at",
+          "coverage"
+        ],
+        "title": "Manifest",
         "type": "object"
       },
       "MatrixCell": {
@@ -6705,6 +7476,202 @@
           "paused"
         ],
         "title": "PauseRequest",
+        "type": "object"
+      },
+      "PolicyResponse": {
+        "properties": {
+          "artifact_expiry_permitted": {
+            "title": "Artifact Expiry Permitted",
+            "type": "boolean"
+          },
+          "minimum_raw_payload_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Raw Payload Days"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/PolicyView"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "startup",
+              "administrator"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request_id",
+          "policy",
+          "source",
+          "version",
+          "minimum_raw_payload_days",
+          "artifact_expiry_permitted"
+        ],
+        "title": "PolicyResponse",
+        "type": "object"
+      },
+      "PolicyView": {
+        "properties": {
+          "aggregate_definition": {
+            "title": "Aggregate Definition",
+            "type": "string"
+          },
+          "aggregate_dimensions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aggregate Dimensions",
+            "type": "array"
+          },
+          "aggregate_grains": {
+            "items": {
+              "enum": [
+                "receipt",
+                "revision"
+              ],
+              "type": "string"
+            },
+            "title": "Aggregate Grains",
+            "type": "array"
+          },
+          "aggregate_semantics": {
+            "const": "snapshot",
+            "title": "Aggregate Semantics",
+            "type": "string"
+          },
+          "aggregate_time_basis": {
+            "const": "received",
+            "title": "Aggregate Time Basis",
+            "type": "string"
+          },
+          "article_detail": {
+            "const": "blocked_unaggregated_queries",
+            "title": "Article Detail",
+            "type": "string"
+          },
+          "artifacts": {
+            "enum": [
+              "enabled",
+              "disabled"
+            ],
+            "title": "Artifacts",
+            "type": "string"
+          },
+          "chunk_rows": {
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Chunk Rows",
+            "type": "integer"
+          },
+          "live_dashboard_substitution": {
+            "const": false,
+            "title": "Live Dashboard Substitution",
+            "type": "boolean"
+          },
+          "operational_events": {
+            "const": "blocked_explanatory_evidence",
+            "title": "Operational Events",
+            "type": "string"
+          },
+          "raw_payload": {
+            "enum": [
+              "enabled",
+              "disabled"
+            ],
+            "title": "Raw Payload",
+            "type": "string"
+          },
+          "raw_payload_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Payload Days"
+          },
+          "replay_after_payload_expiry": {
+            "const": "unavailable",
+            "title": "Replay After Payload Expiry",
+            "type": "string"
+          },
+          "retained": {
+            "title": "Retained",
+            "type": "string"
+          }
+        },
+        "required": [
+          "raw_payload",
+          "raw_payload_days",
+          "artifacts",
+          "article_detail",
+          "operational_events",
+          "retained",
+          "aggregate_definition",
+          "aggregate_semantics",
+          "aggregate_grains",
+          "aggregate_time_basis",
+          "aggregate_dimensions",
+          "live_dashboard_substitution",
+          "replay_after_payload_expiry",
+          "chunk_rows"
+        ],
+        "title": "PolicyView",
+        "type": "object"
+      },
+      "Preferences": {
+        "additionalProperties": false,
+        "properties": {
+          "density": {
+            "default": "comfortable",
+            "enum": [
+              "comfortable",
+              "compact"
+            ],
+            "title": "Density",
+            "type": "string"
+          },
+          "theme": {
+            "default": "system",
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ],
+            "title": "Theme",
+            "type": "string"
+          },
+          "timezone": {
+            "default": "UTC",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "title": "Preferences",
         "type": "object"
       },
       "PreviewRequest": {
@@ -7732,6 +8699,48 @@
         "additionalProperties": false,
         "properties": {},
         "title": "RetentionPayload",
+        "type": "object"
+      },
+      "RetentionWrite": {
+        "additionalProperties": false,
+        "properties": {
+          "artifacts": {
+            "title": "Artifacts",
+            "type": "boolean"
+          },
+          "raw_payload_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Payload Days"
+          },
+          "reason": {
+            "maxLength": 160,
+            "minLength": 1,
+            "pattern": "^[\\w][\\w .,'()/-]*$",
+            "title": "Reason",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "raw_payload_days",
+          "artifacts",
+          "reason"
+        ],
+        "title": "RetentionWrite",
         "type": "object"
       },
       "RetryRequest": {
@@ -9292,6 +10301,166 @@
         "title": "SinkView",
         "type": "object"
       },
+      "SnapshotCoverage": {
+        "properties": {
+          "article_bodies": {
+            "title": "Article Bodies",
+            "type": "string"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "complete_through": {
+            "format": "date-time",
+            "title": "Complete Through",
+            "type": "string"
+          },
+          "complete_through_scope": {
+            "title": "Complete Through Scope",
+            "type": "string"
+          },
+          "detail_rows": {
+            "title": "Detail Rows",
+            "type": "string"
+          },
+          "dimensions": {
+            "title": "Dimensions",
+            "type": "string"
+          },
+          "expiry_cutoff": {
+            "format": "date-time",
+            "title": "Expiry Cutoff",
+            "type": "string"
+          },
+          "filters": {
+            "title": "Filters",
+            "type": "string"
+          },
+          "late_observations": {
+            "title": "Late Observations",
+            "type": "string"
+          },
+          "model_cohort": {
+            "title": "Model Cohort",
+            "type": "string"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "parity_verified": {
+            "title": "Parity Verified",
+            "type": "boolean"
+          },
+          "raw_payload": {
+            "title": "Raw Payload",
+            "type": "string"
+          },
+          "semantics": {
+            "const": "snapshot",
+            "title": "Semantics",
+            "type": "string"
+          },
+          "source_coverage": {
+            "title": "Source Coverage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "semantics",
+          "as_of",
+          "observed_at",
+          "complete_through",
+          "complete_through_scope",
+          "expiry_cutoff",
+          "detail_rows",
+          "article_bodies",
+          "raw_payload",
+          "filters",
+          "dimensions",
+          "model_cohort",
+          "late_observations",
+          "source_coverage",
+          "parity_verified"
+        ],
+        "title": "SnapshotCoverage",
+        "type": "object"
+      },
+      "SnapshotHistory": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/HistoryScope"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CountSnapshot"
+            },
+            "maxItems": 200,
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "request_id",
+          "as_of",
+          "observed_at",
+          "coverage",
+          "warnings",
+          "next_cursor",
+          "items"
+        ],
+        "title": "SnapshotHistory",
+        "type": "object"
+      },
       "SourceInterval": {
         "additionalProperties": false,
         "properties": {
@@ -9350,6 +10519,102 @@
         "title": "SourceSchedule",
         "type": "object"
       },
+      "SourceSetting": {
+        "properties": {
+          "expected_schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSchedule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "freshness_threshold": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freshness Threshold"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_id",
+          "version",
+          "expected_schedule",
+          "freshness_threshold"
+        ],
+        "title": "SourceSetting",
+        "type": "object"
+      },
+      "SourceSettings": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SourceSetting"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "items"
+        ],
+        "title": "SourceSettings",
+        "type": "object"
+      },
+      "SourceWrite": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_schedule": {
+            "$ref": "#/components/schemas/SourceSchedule"
+          },
+          "freshness_threshold": {
+            "maximum": 31536000.0,
+            "minimum": 1.0,
+            "title": "Freshness Threshold",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 160,
+            "minLength": 1,
+            "pattern": "^[\\w][\\w .,'()/-]*$",
+            "title": "Reason",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "expected_schedule",
+          "freshness_threshold",
+          "reason"
+        ],
+        "title": "SourceWrite",
+        "type": "object"
+      },
       "StageView": {
         "properties": {
           "id": {
@@ -9379,6 +10644,153 @@
           "observed_at"
         ],
         "title": "StageView",
+        "type": "object"
+      },
+      "StorageItem": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "reachability": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reachability"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "state",
+          "value",
+          "unit",
+          "reachability",
+          "observed_at",
+          "detail"
+        ],
+        "title": "StorageItem",
+        "type": "object"
+      },
+      "StoragePage": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StorageItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "refresh_required": {
+            "title": "Refresh Required",
+            "type": "boolean"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "as_of",
+          "items",
+          "next_cursor",
+          "refresh_required"
+        ],
+        "title": "StoragePage",
+        "type": "object"
+      },
+      "ThemeChange": {
+        "additionalProperties": false,
+        "properties": {
+          "theme": {
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ],
+            "title": "Theme",
+            "type": "string"
+          }
+        },
+        "required": [
+          "theme"
+        ],
+        "title": "ThemeChange",
         "type": "object"
       },
       "TimeBucketing": {
@@ -9563,6 +10975,166 @@
         "title": "Trigger",
         "type": "object"
       },
+      "UserChange": {
+        "additionalProperties": false,
+        "properties": {
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "reason": {
+            "maxLength": 160,
+            "minLength": 1,
+            "pattern": "^[\\w][\\w .,'()/-]*$",
+            "title": "Reason",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "viewer",
+              "analyst",
+              "operator",
+              "admin"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "disabled",
+          "reason"
+        ],
+        "title": "UserChange",
+        "type": "object"
+      },
+      "UserCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "maxLength": 320,
+            "minLength": 3,
+            "pattern": "^[^\\s@]+@[^\\s@]+$",
+            "title": "Email",
+            "type": "string"
+          },
+          "initial_password": {
+            "format": "password",
+            "maxLength": 256,
+            "minLength": 12,
+            "title": "Initial Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "reason": {
+            "maxLength": 160,
+            "minLength": 1,
+            "pattern": "^[\\w][\\w .,'()/-]*$",
+            "title": "Reason",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "viewer",
+              "analyst",
+              "operator",
+              "admin"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "initial_password",
+          "role",
+          "reason"
+        ],
+        "title": "UserCreate",
+        "type": "object"
+      },
+      "UserList": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UserSetting"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "refresh_required": {
+            "title": "Refresh Required",
+            "type": "boolean"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "watermark": {
+            "title": "Watermark",
+            "type": "string"
+          },
+          "watermark_scope": {
+            "const": "database",
+            "default": "database",
+            "title": "Watermark Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "has_more",
+          "next_cursor",
+          "refresh_required",
+          "watermark",
+          "as_of",
+          "observed_at",
+          "warnings",
+          "items"
+        ],
+        "title": "UserList",
+        "type": "object"
+      },
       "UserResponse": {
         "properties": {
           "email": {
@@ -9584,6 +11156,45 @@
           "role"
         ],
         "title": "UserResponse",
+        "type": "object"
+      },
+      "UserSetting": {
+        "properties": {
+          "bootstrap_pending": {
+            "title": "Bootstrap Pending",
+            "type": "boolean"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "viewer",
+              "analyst",
+              "operator",
+              "admin"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "role",
+          "disabled",
+          "bootstrap_pending"
+        ],
+        "title": "UserSetting",
         "type": "object"
       },
       "ValidationError": {
@@ -11111,6 +12722,120 @@
         "summary": "Download Artifact"
       }
     },
+    "/api/v1/audit": {
+      "get": {
+        "operationId": "audit_page_api_v1_audit_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "actor_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 8192,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Audit Page"
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "operationId": "login_api_v1_auth_login_post",
@@ -11808,7 +13533,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/Catalog"
+                }
               }
             },
             "description": "Successful Response"
@@ -11856,7 +13583,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HistoryPage"
+                  "$ref": "#/components/schemas/ImportHistory"
                 }
               }
             },
@@ -12543,6 +14270,115 @@
         "summary": "Add Incident Note"
       }
     },
+    "/api/v1/jobs": {
+      "get": {
+        "operationId": "list_jobs_api_v1_jobs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 8192,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Jobs"
+      }
+    },
     "/api/v1/jobs/{id}": {
       "get": {
         "operationId": "read_job_api_v1_jobs__id__get",
@@ -12630,6 +14466,95 @@
           }
         },
         "summary": "Read Job"
+      }
+    },
+    "/api/v1/jobs/{id}/activity": {
+      "get": {
+        "operationId": "activity_api_v1_jobs__id__activity_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobActivity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Activity"
       }
     },
     "/api/v1/jobs/{id}/cancel": {
@@ -14408,7 +16333,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HistoryPage"
+                  "$ref": "#/components/schemas/SnapshotHistory"
                 }
               }
             },
@@ -14725,20 +16650,380 @@
         "summary": "Pause Schedule"
       }
     },
-    "/api/v1/settings/retention": {
+    "/api/v1/settings/integrations": {
       "get": {
-        "operationId": "retention_policy_api_v1_settings_retention_get",
+        "operationId": "integrations_api_v1_settings_integrations_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationStatus"
+                }
               }
             },
             "description": "Successful Response"
           }
         },
-        "summary": "Retention Policy"
+        "summary": "Integrations"
+      }
+    },
+    "/api/v1/settings/preferences": {
+      "get": {
+        "operationId": "preferences_api_v1_settings_preferences_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Preferences"
+      },
+      "put": {
+        "operationId": "save_preferences_api_v1_settings_preferences_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Preferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Preferences"
+      }
+    },
+    "/api/v1/settings/preferences/theme": {
+      "patch": {
+        "operationId": "save_theme_api_v1_settings_preferences_theme_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThemeChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeChange"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Theme"
+      }
+    },
+    "/api/v1/settings/retention": {
+      "get": {
+        "operationId": "retention_api_v1_settings_retention_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Retention"
+      },
+      "put": {
+        "operationId": "save_retention_api_v1_settings_retention_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetentionWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Retention"
+      }
+    },
+    "/api/v1/settings/sources": {
+      "get": {
+        "operationId": "sources_api_v1_settings_sources_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sources"
+      }
+    },
+    "/api/v1/settings/sources/{source_id}": {
+      "put": {
+        "operationId": "save_source_api_v1_settings_sources__source_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceSetting"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Source"
+      }
+    },
+    "/api/v1/settings/users": {
+      "get": {
+        "operationId": "list_users_api_v1_settings_users_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 8192,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Users"
+      },
+      "post": {
+        "operationId": "create_user_api_v1_settings_users_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSetting"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create User"
+      }
+    },
+    "/api/v1/settings/users/{ident}": {
+      "patch": {
+        "operationId": "change_user_api_v1_settings_users__ident__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ident",
+            "required": true,
+            "schema": {
+              "title": "Ident",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSetting"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change User"
       }
     },
     "/api/v1/silences": {
@@ -15060,6 +17345,66 @@
           }
         },
         "summary": "Sources"
+      }
+    },
+    "/api/v1/storage": {
+      "get": {
+        "operationId": "storage_api_v1_storage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 8192,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoragePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Storage"
       }
     },
     "/api/v1/streaming": {

@@ -136,7 +136,7 @@ async def create_schedule(spec:CrawlSchedule,request:Request,actor=Depends(relea
             schedule={'hour':spec.hour,'minute':spec.minute},next_run_at=next_fire(now,spec.timezone,spec.hour,spec.minute),
             paused=False).returning(schedules))).mappings().one()
         await record_audit(session,actor_id=actor.id,action='schedule.create',target=row['id'],
-            request_id=request.state.request_id,after={'state':'active','kind':'crawl'})
+            request_id=request.state.request_id,reason='operator_schedule',after={'state':'active','kind':'crawl'})
         return {'request_id':request.state.request_id,'item':present_schedule(row)}
 
 
@@ -166,7 +166,7 @@ async def pause_schedule(id:str,spec:PauseRequest,request:Request,actor=Depends(
         saved=(await session.execute(update(schedules).where(schedules.c.id==id).values(paused=spec.paused,
             error_code=row['error_code'] if spec.paused else None,updated_at=now).returning(schedules))).mappings().one()
         await record_audit(session,actor_id=actor.id,action='schedule.pause' if spec.paused else 'schedule.resume',
-            target=id,request_id=request.state.request_id,after={'paused':spec.paused})
+            target=id,request_id=request.state.request_id,reason='operator_schedule',after={'paused':spec.paused})
         return {'request_id':request.state.request_id,'item':present_schedule(saved)}
 
 

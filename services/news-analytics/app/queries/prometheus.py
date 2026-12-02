@@ -6,7 +6,7 @@ import httpx
 from app.collector.exporter import REASONS
 from app.schemas.operations import MetricObservation, MetricPoint
 
-METRICS = ("pipeline_analytics_binding", "pipeline_collector_fresh", "pipeline_collector_observed_timestamp_seconds", "pipeline_spark_backlog", "pipeline_analytics_lag", "pipeline_offset_unavailable", "pipeline_state", "pipeline_evidence_timestamp_seconds", "pipeline_probe_latency_ms", "pipeline_model_loaded", "pipeline_storage_bytes")
+METRICS = ("pipeline_analytics_binding", "pipeline_collector_fresh", "pipeline_collector_observed_timestamp_seconds", "pipeline_spark_backlog", "pipeline_analytics_lag", "pipeline_offset_unavailable", "pipeline_state", "pipeline_evidence_timestamp_seconds", "pipeline_probe_latency_ms", "pipeline_model_loaded", "pipeline_storage_bytes", "pipeline_collector_process_cpu_seconds", "pipeline_collector_process_resident_bytes")
 CONTROL_NAMES = {"pipeline_collector_fresh", "pipeline_collector_observed_timestamp_seconds"}
 # Vector `or` normally ignores metric names. Controls intentionally share labels,
 # so a bare union silently discards the observation clock. Fixed catalog unions
@@ -20,6 +20,7 @@ def _union(*selectors):
 
 CONTROLS = '{__name__=~"pipeline_collector_fresh|pipeline_collector_observed_timestamp_seconds"}'
 CATALOG = {
+    "storage_status": _union('pipeline_storage_bytes', 'pipeline_state{component=~"database|checkpoint_free|parquet_free"}', 'pipeline_collector_process_cpu_seconds', 'pipeline_collector_process_resident_bytes', CONTROLS),
     "pipeline_status": '{__name__=~"'+"|".join(METRICS)+'"}',
     "spark_backlog": _union('pipeline_spark_backlog', 'pipeline_offset_unavailable{stage="spark"}', CONTROLS),
     "analytics_lag": _union('pipeline_analytics_lag', 'pipeline_offset_unavailable{stage="analytics"}', CONTROLS),
@@ -55,7 +56,7 @@ def interpret(series, name, *, now, historical):
         return (-ROUNDING_S <= (clock-at).total_seconds() <= 30
                 and -ROUNDING_S <= (clock-point.timestamp).total_seconds() <= 30)
 
-    retain_controls = name == "pipeline_status" or name in ALERT_QUERIES
+    retain_controls = name in ("pipeline_status", "storage_status") or name in ALERT_QUERIES
     output = series if retain_controls else [point for point in series
         if point.name == TARGETS[name] or (point.name == "pipeline_offset_unavailable" and point.labels.get("stage") == STAGES.get(name))]
     any_fresh = any(fresh(point) for point in series if point.name == "pipeline_collector_fresh")

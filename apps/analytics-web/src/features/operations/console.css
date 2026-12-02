@@ -1,0 +1,94 @@
+.ops-console {
+  display: grid;
+  gap: 1.1rem;
+  max-width: 90rem;
+}
+.console-panel {
+  border: 1px solid var(--border, #72777c);
+  border-radius: 0.6rem;
+  padding: 1.15rem;
+  min-width: 0;
+}
+.console-panel h2 {
+  margin: 0 0 1rem;
+  font-size: 1.2rem;
+}
+.console-toolbar,
+.console-row,
+.console-tabs {
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.console-row {
+  padding: 0.65rem 0;
+  border-block-end: 1px solid var(--border, #72777c);
+}
+.console-row strong {
+  min-width: 9rem;
+}
+.console-tabs a {
+  padding: 0.5rem 0.7rem;
+}
+.console-tabs [aria-current="page"] {
+  border-bottom: 2px solid currentColor;
+  font-weight: 700;
+}
+.ops-console form,
+.ops-drawer form {
+  display: grid;
+  gap: 0.8rem;
+  max-width: 42rem;
+}
+.ops-console label,
+.ops-drawer label {
+  display: grid;
+  gap: 0.3rem;
+  align-items: start;
+}
+.ops-console label:has(input[type="checkbox"]),
+.ops-drawer label:has(input[type="checkbox"]) {
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+}
+.ops-console input,
+.ops-console select,
+.ops-console textarea,
+.ops-drawer input,
+.ops-drawer select,
+.ops-drawer textarea {
+  max-width: 100%;
+  padding: 0.45rem;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border, #72777c);
+  border-radius: 0.3rem;
+}
+.ops-console dl,
+.ops-drawer dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.65rem;
+}
+.ops-console dd,
+.ops-drawer dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ops-console pre,
+.ops-drawer pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ops-console .ops-table td {
+  overflow-wrap: anywhere;
+}
+[data-density="compact"] table td,
+[data-density="compact"] table th {
+  padding-block: 0.3rem;
+}
+.console-panel form button {
+  justify-self: start;
+}

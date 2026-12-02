@@ -271,7 +271,7 @@ export function OperationsDrawer({
         if (event.key === "Tab") {
           const items = [
               ...dialog.current!.querySelectorAll<HTMLElement>(
-                'button:not([disabled]),a[href],[tabindex="0"]',
+                'button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],[tabindex="0"]',
               ),
             ],
             first = items[0],
