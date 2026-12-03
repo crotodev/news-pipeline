@@ -14,7 +14,7 @@ const identity = {
   permissions: ["read"],
   timezone: "UTC",
 };
-function mount(auth = true, url = "/overview") {
+function mount(auth = true, url = "/overview", mode = "local") {
   const api = new ApiClient(
     vi.fn().mockImplementation((path: string) =>
       Promise.resolve(
@@ -68,13 +68,16 @@ function mount(auth = true, url = "/overview") {
                         count: { type: "unavailable", value: null },
                       }
                     : {
-                        auth_mode: "local",
+                        auth_mode: mode === "local" ? "local" : "oidc",
                         supported_fields: ["from", "to"],
                         unavailable_features: ["operational_events"],
                         integrations: [],
                       },
           ),
-          { status: path.endsWith("/me") && !auth ? 401 : 200 },
+          {
+            status: (path.endsWith("/me") && !auth) || path.endsWith("/expired-resource") ? 401 : 200,
+            headers: path.endsWith("/me") ? { "X-Analytics-Sign-In": mode } : {},
+          },
         ),
       ),
     ),
@@ -147,6 +150,20 @@ describe("console shell", () => {
     expect(
       screen.queryByRole("navigation", { name: "Workspace" }),
     ).not.toBeInTheDocument();
+  });
+  it.each(["logout", "expiry"])("restores provider sign-in after authenticated startup and %s", async (event) => {
+    const api = mount(true, "/overview", "oidc");
+    await screen.findByRole("navigation", { name: "Workspace" });
+    if (event === "logout") {
+      await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
+    } else {
+      await act(async () => {
+        await expect(api.request("/expired-resource")).rejects.toMatchObject({ problem: { status: 401 } });
+      });
+    }
+    expect(await screen.findByRole("link", { name: "Sign in with your identity provider" }))
+      .toHaveAttribute("href", "/api/v1/auth/oidc/start");
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
   });
   it("distinguishes observation states", () => {
     for (const state of [

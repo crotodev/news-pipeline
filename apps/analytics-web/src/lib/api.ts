@@ -95,7 +95,7 @@ export class ApiClient {
       cache: "no-store",
     });
     options.signal?.throwIfAborted();
-    if (path === "/me" && response.status === 401) {
+    if (path === "/me" && (response.ok || response.status === 401)) {
       const mode = response.headers.get("X-Analytics-Sign-In");
       this.signInMode =
         mode === "oidc" || mode === "oidc-emergency" ? mode : "local";

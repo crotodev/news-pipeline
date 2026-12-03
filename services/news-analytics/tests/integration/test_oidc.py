@@ -35,13 +35,14 @@ def keys():
 async def env(ingestion_db, keys):
     from app.config import Settings
     from app.main import create_app
-    factory, _ = ingestion_db
+    factory, engine = ingestion_db
     settings = Settings(database_url=os.environ["ANALYTICS_DATABASE_URL"], session_secret="x" * 48,
         auth_mode="oidc", oidc_issuer_url=ISSUER, oidc_client_id="console", oidc_client_secret="fixture-only",
         oidc_redirect_uri=ORIGIN + CALLBACK, oidc_group_roles={"ops": "operator", "admins": "admin"},
         trusted_origins=[ORIGIN], session_cookie_secure=True, login_rate_limit=100)
     app = create_app(settings)
     app.state.session_factory = factory
+    app.state.engine = engine
     provider = FastAPI()
     data = {"codes": {}, "claims": {}, "mode": "ok", "exchanges": 0}
 
@@ -251,6 +252,58 @@ async def test_shared_tls_and_direct_proxy_peer(env):
         assert res.status_code == 303
         assert parse_qs(urlsplit(res.headers["location"]).query)["redirect_uri"] == [ORIGIN + CALLBACK]
         assert (await proxy.get(ORIGIN + path)).status_code == 403
+
+
+async def test_routing_path_drives_tls_and_headers(env, monkeypatch):
+    from starlette.datastructures import URL
+    app, client, _, _ = env
+    # A presentation URL is independent of ASGI route selection. Exercise that boundary directly.
+    monkeypatch.setattr(Request, "url", property(lambda self: URL("https://display.example.test/presentation")))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://console.example.test") as http:
+        for probe in ("/health", "/ready"):
+            assert (await http.get(probe)).status_code == 200
+            assert (await http.get(probe + "/")).status_code == 403
+        assert (await http.get("/api/v1/me")).status_code == 403
+    anonymous = await client.get("/api/v1/me")
+    assert anonymous.headers["x-analytics-sign-in"] == "oidc"
+    assert anonymous.headers["cache-control"] == "no-store"
+    assert (await client.get(AUTH + "/oidc/start")).headers["referrer-policy"] == "no-referrer"
+
+
+async def test_authenticated_identity_advertises_provider_mode(env):
+    app, client, data, _ = env
+    assert (await finish(client, data)).status_code == 303
+    for emergency, mode in [(None, "oidc"), ("recovery", "oidc-emergency")]:
+        app.state.settings.oidc_emergency_user_id = emergency
+        identity = await client.get("/api/v1/me")
+        assert identity.status_code == 200 and identity.headers.get("x-analytics-sign-in") == mode
+
+
+async def test_explicit_role_cap_prevents_downgrade(env):
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy.exc import DBAPIError
+    from app.models.access import users
+    _, client, data, factory = env
+    data["claims"]["groups"] = ["admins"]
+    assert (await finish(client, data)).status_code == 303
+    ident = (await client.get("/api/v1/me")).json()["user"]["id"]
+    async with factory() as session, session.begin():
+        await session.execute(update(users).where(users.c.id == ident).values(role="viewer", oidc_role_cap="viewer"))
+
+    def downgrade(connection):
+        config = Config("alembic.ini")
+        config.attributes["connection"] = connection
+        command.downgrade(config, "0007_history_retention")
+
+    with pytest.raises(DBAPIError, match="role caps prevent downgrade"):
+        async with factory() as session, session.begin():
+            await (await session.connection()).run_sync(downgrade)
+    async with factory() as session:
+        assert await session.scalar(text("SELECT version_num FROM alembic_version")) == "0008_oidc_auth"
+        assert await session.scalar(select(users.c.oidc_role_cap).where(users.c.id == ident)) == "viewer"
+    assert (await finish(client, data)).status_code == 303
+    assert (await client.get("/api/v1/me")).json()["user"]["role"] == "viewer"
 
 
 async def test_populated_0007_upgrade_and_auth_mode_switch(env):

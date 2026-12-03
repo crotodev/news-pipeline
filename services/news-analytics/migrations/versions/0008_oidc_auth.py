@@ -22,6 +22,13 @@ def upgrade():
 
 
 def downgrade():
+    # Hold the lock through DDL so an administrator cannot add a cap after this check.
+    op.execute("LOCK TABLE users IN ACCESS EXCLUSIVE MODE")
+    op.execute("""DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM users WHERE oidc_role_cap IS NOT NULL) THEN
+            RAISE EXCEPTION 'Explicit OIDC role caps prevent downgrade';
+        END IF;
+    END $$""")
     # Older runtimes cannot enforce OIDC or emergency session policy.
     op.execute("DELETE FROM sessions WHERE auth_method <> 'local'")
     op.drop_table("oidc_flows")

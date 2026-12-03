@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
+from starlette.routing import get_route_path
 
 
 class ProblemBody(BaseModel):
@@ -38,8 +39,9 @@ def install_problems(app: FastAPI):
     @app.middleware("http")
     async def request_context(request: Request, call_next):
         request.state.request_id = uuid4().hex
+        path = get_route_path(request.scope)
         settings = request.app.state.settings
-        if settings.auth_mode == "oidc" and request.url.path not in {"/health", "/ready"}:
+        if settings.auth_mode == "oidc" and path not in {"/health", "/ready"}:
             # Run Uvicorn with --no-proxy-headers so client is the direct transport peer.
             try:
                 proxy = request.client is not None and ip_address(request.client.host) in settings.trusted_proxy_ips
@@ -58,21 +60,21 @@ def install_problems(app: FastAPI):
             # Do not let credential-bearing internal exceptions reach a server trace.
             response = problem_response(request, 500, "internal_error", "Request failed")
         response.headers["X-Request-ID"] = request.state.request_id
-        if request.url.path.startswith(("/api/", "/internal/")):
+        if path.startswith(("/api/", "/internal/")):
             response.headers["Cache-Control"] = "no-store"
-        if request.url.path == "/api/v1/me" and response.status_code == 401:
+        if path == "/api/v1/me" and response.status_code in (200, 401):
             mode = settings.auth_mode
             if mode == "oidc" and settings.oidc_emergency_user_id:
                 mode = "oidc-emergency"
             response.headers["X-Analytics-Sign-In"] = mode
-        if request.url.path.startswith("/api/v1/auth/oidc/"):
+        if path.startswith("/api/v1/auth/oidc/"):
             response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
     @app.exception_handler(Problem)
     async def handle_problem(request, error):
         return problem_response(request, error.status, error.code, error.detail, headers=error.headers,
-                                stale=True if error.status == 503 and request.url.path.startswith("/api/v1/analytics") else None)
+                                stale=True if error.status == 503 and get_route_path(request.scope).startswith("/api/v1/analytics") else None)
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation(request, error):
@@ -83,7 +85,7 @@ def install_problems(app: FastAPI):
     @app.exception_handler(SQLAlchemyError)
     async def handle_database(request, error):
         return problem_response(request, 503, "dependency_unavailable", "Database unavailable",
-                                stale=True if request.url.path.startswith(("/api/v1/articles", "/api/v1/analytics")) else None)
+                                stale=True if get_route_path(request.scope).startswith(("/api/v1/articles", "/api/v1/analytics")) else None)
 
     @app.exception_handler(HTTPException)
     async def handle_http(request, error):
