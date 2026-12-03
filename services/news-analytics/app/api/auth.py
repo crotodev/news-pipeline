@@ -6,11 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.api.problems import Problem
+from app.auth import oidc
 from app.auth.audit import record_audit
 from app.auth.local import hash_password, verify_password
 from app.auth.permissions import Principal, ROLE_PERMISSIONS, require_permission
 from app.auth.sessions import (COOKIE_NAME, COOKIE_PATH, csrf_token, current_user, hash_token,
-                               issue_session, set_session_cookie, validate_origin)
+                               issue_session, session_digest, set_session_cookie, validate_origin)
 from app.db import get_session
 from app.models.access import sessions, user_preferences, users
 
@@ -59,7 +60,8 @@ async def login(body: LoginRequest, request: Request, response: Response,
                 session: AsyncSession = Depends(get_session)):
     settings = request.app.state.settings
     validate_origin(request)
-    if settings.auth_mode != "local":
+    emergency = settings.auth_mode == "oidc"
+    if emergency and not settings.oidc_emergency_user_id:
         raise Problem(403, "local_login_unavailable", "Local login is unavailable")
     peer = request.client.host if request.client else "unknown"
     limiter = request.app.state.login_limiter
@@ -70,7 +72,9 @@ async def login(body: LoginRequest, request: Request, response: Response,
     row = (await session.execute(select(users).where(users.c.email == body.email).with_for_update())).mappings().one_or_none()
     valid = await run_in_threadpool(verify_password, row["password_hash"] if row else None,
                                    body.password.get_secret_value())
-    if not valid or row is None or row["disabled"]:
+    if (not valid or row is None or row["disabled"] or not row["subject"].startswith("local:")
+            or emergency and (row["id"] != settings.oidc_emergency_user_id or row["role"] != "admin"
+                              or row["bootstrap_pending"])):
         raise Problem(401, "invalid_credentials", "Invalid credentials")
     if row["bootstrap_pending"]:
         if body.new_password is None:
@@ -83,18 +87,28 @@ async def login(body: LoginRequest, request: Request, response: Response,
                            request_id=request.state.request_id, after={"bootstrap_pending": False})
     elif body.new_password is not None:
         raise Problem(422, "password_change_unavailable", "Password replacement is only available for bootstrap")
-    token, csrf = await issue_session(session, row["id"], settings)
-    await record_audit(session, actor_id=row["id"], action="auth.login", target="user:" + row["id"],
+    token, csrf = await issue_session(session, row["id"], settings, method="emergency" if emergency else "local")
+    await record_audit(session, actor_id=row["id"], action="auth.emergency_login" if emergency else "auth.login", target="user:" + row["id"],
                        request_id=request.state.request_id)
     await session.commit()
     set_session_cookie(response, token, settings)
     return SessionResponse(request_id=request.state.request_id, csrf_token=csrf)
 
 
+@router.get("/auth/oidc/start", status_code=303, response_class=Response)
+async def start_oidc(request: Request, return_to: str = "/overview", session: AsyncSession = Depends(get_session)):
+    return await oidc.start(request, session, return_to)
+
+
+@router.get("/auth/oidc/callback", status_code=303, response_class=Response)
+async def finish_oidc(request: Request, session: AsyncSession = Depends(get_session)):
+    return await oidc.callback(request, session)
+
+
 @router.post("/auth/logout", response_model=LogoutResponse)
 async def logout(request: Request, response: Response, principal: Principal = Depends(current_user),
                  session: AsyncSession = Depends(get_session)):
-    await session.execute(delete(sessions).where(sessions.c.token_hash == hash_token(request.cookies[COOKIE_NAME], request.app.state.settings)))
+    await session.execute(delete(sessions).where(sessions.c.token_hash == session_digest(request.cookies[COOKIE_NAME], request.app.state.settings)))
     await record_audit(session, actor_id=principal.id, action="auth.logout", target="user:" + principal.id,
                        request_id=request.state.request_id)
     await session.commit()

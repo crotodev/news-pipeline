@@ -3,7 +3,7 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "../../app/providers";
 import { ApiProblem } from "../../lib/api";
 export function LoginPage() {
-  const { identity, signIn, expired, error: sessionError } = useSession(),
+  const { api, identity, signIn, expired, error: sessionError } = useSession(),
     navigate = useNavigate(),
     location = useLocation();
   const [bootstrap, setBootstrap] = useState(false),
@@ -75,73 +75,88 @@ export function LoginPage() {
       <section className="login-form">
         <p className="eyebrow">SECURE WORKSPACE</p>
         <h1>Sign in to your workspace</h1>
-        <p>Use your local account to continue.</p>
+        {api.signInMode === "local" ? (
+          <p>Use your local account to continue.</p>
+        ) : (
+          <a className="primary" href="/api/v1/auth/oidc/start">
+            Sign in with your identity provider
+          </a>
+        )}
+        {api.signInMode === "oidc-emergency" && (
+          <p>Emergency administrator sign-in</p>
+        )}
         {expired && <p role="status">Your session expired. Sign in again.</p>}
         {sessionError && !expired && <p role="alert">{sessionError}</p>}
-        <form onSubmit={submit} aria-busy={pending}>
-          <label>
-            Email address
-            <input
-              name="email"
-              type="email"
-              autoComplete="username"
-              required
-              maxLength={320}
-            />
-          </label>
-          <label>
-            {bootstrap ? "Bootstrap secret" : "Password"}
-            <input
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              maxLength={256}
-            />
-          </label>
-          {bootstrap && (
+        {api.signInMode !== "oidc" && (
+          <form onSubmit={submit} aria-busy={pending}>
             <label>
-              New password
+              Email address
               <input
-                ref={newPassword}
-                name="new_password"
-                type="password"
-                autoComplete="new-password"
-                minLength={12}
-                maxLength={256}
+                name="email"
+                type="email"
+                autoComplete="username"
                 required
+                maxLength={320}
               />
-              <small>
-                12–256 characters, different from the bootstrap secret.
-              </small>
             </label>
-          )}
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={bootstrap}
-              onChange={(e) => setBootstrap(e.target.checked)}
-            />
-            First administrator sign-in
-          </label>
-          {error && (
-            <p role="alert" className="form-error">
-              {error}
-            </p>
-          )}
-          <button className="primary" disabled={pending}>
-            {pending
-              ? "Signing in…"
-              : bootstrap
-                ? "Set password & sign in"
-                : "Sign in"}{" "}
-            <span aria-hidden="true">↗</span>
-          </button>
-        </form>
-        <p className="login-note">
-          First administrator? Use the secret issued by the local bootstrap
-          command and choose a new password.
-        </p>
+            <label>
+              {bootstrap ? "Bootstrap secret" : "Password"}
+              <input
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+                maxLength={256}
+              />
+            </label>
+            {bootstrap && (
+              <label>
+                New password
+                <input
+                  ref={newPassword}
+                  name="new_password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={12}
+                  maxLength={256}
+                  required
+                />
+                <small>
+                  12–256 characters, different from the bootstrap secret.
+                </small>
+              </label>
+            )}
+            {api.signInMode === "local" && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={bootstrap}
+                  onChange={(e) => setBootstrap(e.target.checked)}
+                />
+                First administrator sign-in
+              </label>
+            )}
+            {error && (
+              <p role="alert" className="form-error">
+                {error}
+              </p>
+            )}
+            <button className="primary" disabled={pending}>
+              {pending
+                ? "Signing in…"
+                : bootstrap
+                  ? "Set password & sign in"
+                  : "Sign in"}{" "}
+              <span aria-hidden="true">↗</span>
+            </button>
+          </form>
+        )}
+        {api.signInMode === "local" && (
+          <p className="login-note">
+            First administrator? Use the secret issued by the local bootstrap
+            command and choose a new password.
+          </p>
+        )}
       </section>
     </main>
   );

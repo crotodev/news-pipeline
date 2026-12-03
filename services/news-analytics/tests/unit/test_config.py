@@ -68,11 +68,28 @@ def test_environment_is_read_at_factory_startup(monkeypatch):
     monkeypatch.setenv("ANALYTICS_PAGE_MAX", "100")
     assert create_app().state.settings.page_max == 100
 
+@pytest.mark.parametrize("change", [
+    {"session_cookie_secure": False}, {"trusted_origins": ["http://console.test"]},
+    {"oidc_redirect_uri": "https://other.test/api/v1/auth/oidc/callback"},
+    {"oidc_issuer_url": "http://provider.test"}, {"oidc_issuer_url": "https://user@host/path"},
+    {"oidc_issuer_url": "https://provider.test/path?next=1"}, {"trusted_proxy_ips": ["*"]},
+    {"oidc_group_roles": {"unknown": "superuser"}},
+])
+def test_oidc_shared_policy_rejects_unsafe_settings(change):
+    config = dict(auth_mode="oidc", oidc_issuer_url="https://provider.test", oidc_client_id="client",
+                  oidc_client_secret="fixture-only", oidc_redirect_uri="https://console.test/api/v1/auth/oidc/callback",
+                  trusted_origins=["https://console.test"], session_cookie_secure=True)
+    with pytest.raises(ValidationError):
+        Settings(**(VALID | config | change))
+
+
 def test_oidc_mode_requires_provider_configuration():
     with pytest.raises(ValidationError):
         Settings(**VALID, auth_mode="oidc")
     settings = Settings(**VALID, auth_mode="oidc", oidc_issuer_url="https://identity.example.test",
-                        oidc_client_id="analytics", oidc_client_secret="oidc-private-secret")
+                        oidc_client_id="analytics", oidc_client_secret="oidc-private-secret",
+                        session_cookie_secure=True, trusted_origins=["https://console.test"],
+                        oidc_redirect_uri="https://console.test/api/v1/auth/oidc/callback")
     assert "oidc-private-secret" not in repr(settings)
 
 @pytest.mark.parametrize("length", [0, 31])

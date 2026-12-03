@@ -1,4 +1,6 @@
 """Validated startup configuration; secrets never belong in health diagnostics."""
+from ipaddress import IPv4Address, IPv6Address
+import re
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -131,9 +133,14 @@ class Settings(BaseSettings):
     login_rate_limit: int = Field(default=10, ge=1, le=100)
     login_rate_window_seconds: int = Field(default=300, ge=1, le=3600)
     login_rate_max_keys: int = Field(default=10000, ge=1, le=100000)
-    oidc_issuer_url: AnyHttpUrl | None = None
-    oidc_client_id: str | None = None
-    oidc_client_secret: SecretStr | None = None
+    oidc_issuer_url: str | None = Field(default=None, max_length=2048)
+    oidc_client_id: str | None = Field(default=None, min_length=1, max_length=256, pattern=r"^[!-~]+$")
+    oidc_client_secret: SecretStr | None = Field(default=None, min_length=1, max_length=2048)
+    oidc_redirect_uri: str | None = Field(default=None, max_length=2048)
+    oidc_group_roles: dict[Annotated[str, Field(min_length=1, max_length=128)],
+                          Literal["viewer", "analyst", "operator", "admin"]] = Field(default_factory=dict, max_length=128)
+    oidc_emergency_user_id: str | None = Field(default=None, min_length=1, max_length=128)
+    trusted_proxy_ips: list[IPv4Address | IPv6Address] = Field(default_factory=list, max_length=64)
 
     @field_validator("trusted_origins")
     @classmethod
@@ -192,6 +199,16 @@ class Settings(BaseSettings):
             raise ValueError("consumer topics must be distinct")
         if self.page_default > self.page_max:
             raise ValueError("page_default must not exceed page_max")
-        if self.auth_mode == "oidc" and not all((self.oidc_issuer_url, self.oidc_client_id, self.oidc_client_secret)):
-            raise ValueError("oidc mode requires issuer URL, client ID and client secret")
+        if self.auth_mode == "oidc":
+            if not all((self.oidc_issuer_url, self.oidc_client_id, self.oidc_client_secret, self.oidc_redirect_uri)):
+                raise ValueError("OIDC requires issuer, client credentials and a registered callback")
+            if not self.session_cookie_secure or any(not x.startswith("https://") for x in self.trusted_origins):
+                raise ValueError("OIDC requires secure cookies and HTTPS origins")
+            if self.oidc_redirect_uri not in [o + "/api/v1/auth/oidc/callback" for o in self.trusted_origins]:
+                raise ValueError("OIDC callback must match an exact trusted origin and callback path")
+            issuer = urlsplit(self.oidc_issuer_url)
+            if (issuer.scheme != "https" or not issuer.hostname or issuer.username is not None
+                    or issuer.password is not None or issuer.query or issuer.fragment or issuer.port == 0
+                    or not re.fullmatch(r"[!-~]+", self.oidc_issuer_url) or "\\" in self.oidc_issuer_url):
+                raise ValueError("OIDC requires an exact HTTPS issuer")
         return self

@@ -65,6 +65,7 @@ export function articleParams(filters: ArticleQuery): URLSearchParams {
   return params;
 }
 export class ApiClient {
+  signInMode: "local" | "oidc" | "oidc-emergency" = "local";
   csrfToken: string | null = null;
   onExpired?: () => void;
   constructor(
@@ -94,6 +95,11 @@ export class ApiClient {
       cache: "no-store",
     });
     options.signal?.throwIfAborted();
+    if (path === "/me" && response.status === 401) {
+      const mode = response.headers.get("X-Analytics-Sign-In");
+      this.signInMode =
+        mode === "oidc" || mode === "oidc-emergency" ? mode : "local";
+    }
     if (!response.ok) {
       let body: Partial<Problem> = {};
       try {

@@ -13,7 +13,7 @@ RUN pip install --constraint requirements.lock . \
     && useradd --uid 10001 --create-home analytics
 USER 10001
 EXPOSE 8000
-CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers", "--no-access-log"]
 
 FROM production AS test
 USER root

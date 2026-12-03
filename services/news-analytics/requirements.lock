@@ -2,6 +2,9 @@
 # Regenerate in a clean environment after deliberate dependency updates.
 # Production: pip install -c requirements.lock .
 # Tests: pip install -c requirements.lock ".[test]"
+Authlib==1.9.11
+joserfc==1.8.0
+cryptography==51.0.0
 argon2-cffi==25.1.0
 argon2-cffi-bindings==25.1.0
 cffi==2.0.0

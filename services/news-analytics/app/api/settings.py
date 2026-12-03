@@ -9,7 +9,8 @@ from app.api.problems import Problem
 from app.api.reports import PageCursor, PageLimit
 from app.auth.audit import record_audit
 from app.auth.local import hash_password
-from app.auth.permissions import require_permission
+from app.auth.permissions import ROLE_PERMISSIONS, require_permission
+from app.auth.sessions import oidc_subject_prefix
 from app.db import get_session
 from app.jobs.crawls import SOURCES
 from app.jobs.retention import effective_policy, policy_state, RETENTION_ID
@@ -177,17 +178,26 @@ async def create_user(spec: UserCreate, request: Request, actor=Depends(require_
 @router.patch("/users/{ident}", response_model=UserSetting)
 async def change_user(ident: str, spec: UserChange, request: Request, actor=Depends(require_permission("admin")), session=Depends(get_session)):
     await lock_admin(session, request, actor)
-    row = (await session.execute(select(*PUBLIC_USER).where(users.c.id == ident).with_for_update())).mappings().one_or_none()
+    row = (await session.execute(select(*PUBLIC_USER, users.c.subject, users.c.oidc_role_cap, users.c.oidc_mapped_role).where(users.c.id == ident).with_for_update())).mappings().one_or_none()
     if not row:
         raise Problem(404, "user_missing", "Account unavailable")
     if row["role"] != spec.observed.role or row["disabled"] != spec.observed.disabled:
         conflict()
     if row["role"] == "admin" and not row["disabled"] and (spec.role != "admin" or spec.disabled):
-        other = await session.scalar(select(users.c.id).where(users.c.id != ident, users.c.role == "admin",
+        settings = request.app.state.settings
+        eligible = users.c.subject.startswith("local:")
+        if settings.auth_mode == "oidc":
+            eligible = users.c.subject.startswith(oidc_subject_prefix(settings)) | (
+                eligible & (users.c.id == settings.oidc_emergency_user_id))
+        other = await session.scalar(select(users.c.id).where(eligible, users.c.id != ident, users.c.role == "admin",
             users.c.disabled.is_(False), users.c.bootstrap_pending.is_(False)).limit(1))
         if other is None:
             raise Problem(409, "last_admin", "Keep at least one active administrator")
     change = spec.model_dump(include={"role", "disabled"})
+    if row["subject"].startswith("oidc:") and spec.role != row["role"]:
+        if tuple(ROLE_PERMISSIONS).index(spec.role) > tuple(ROLE_PERMISSIONS).index(row["oidc_mapped_role"] or "viewer"):
+            raise Problem(409, "oidc_role_limit", "Role exceeds the last verified provider group mapping")
+        change["oidc_role_cap"] = spec.role
     result = (await session.execute(update(users).where(users.c.id == ident).values(**change, updated_at=func.now())
                                     .returning(*PUBLIC_USER))).mappings().one()
     if row["role"] != spec.role or row["disabled"] != spec.disabled:

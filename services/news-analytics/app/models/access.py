@@ -18,6 +18,9 @@ def json_object(name, *, nullable=False):
 users = Table("users", metadata,
     Column("id", Text, primary_key=True), Column("subject", Text, unique=True, nullable=False),
     Column("email", Text, unique=True, nullable=False), Column("password_hash", Text),
+    Column("oidc_role_cap", Text), Column("oidc_mapped_role", Text),
+    CheckConstraint("oidc_mapped_role IN ('viewer','analyst','operator','admin')", name="ck_oidc_mapped_role"),
+    CheckConstraint("oidc_role_cap IN ('viewer','analyst','operator','admin')", name="ck_oidc_role_cap"),
     Column("role", Text, nullable=False), Column("disabled", Boolean, nullable=False, server_default=text("false")),
     Column("bootstrap_pending", Boolean, nullable=False, server_default=text("false")), *times(),
     CheckConstraint("role IN ('viewer','analyst','operator','admin')", name="ck_user_role"),
@@ -25,10 +28,17 @@ users = Table("users", metadata,
 
 sessions = Table("sessions", metadata,
     Column("token_hash", Text, primary_key=True), Column("user_id", Text, ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("auth_method", Text, nullable=False, server_default="local"),
+    CheckConstraint("auth_method IN ('local','oidc','emergency')", name="ck_session_method"),
     Column("csrf_hash", Text, nullable=False), Column("expires_at", DateTime(timezone=True), nullable=False), *times(),
     CheckConstraint("length(token_hash) = 64 AND length(csrf_hash) = 64", name="ck_session_hashes"))
 Index("ix_session_user", sessions.c.user_id)
 Index("ix_session_expiry", sessions.c.expires_at)
+
+oidc_flows = Table("oidc_flows", metadata,
+    Column("state_hash", Text, primary_key=True), Column("browser_hash", Text, nullable=False),
+    Column("return_to", Text, nullable=False), Column("expires_at", DateTime(timezone=True), nullable=False))
+Index("ix_oidc_flow_expiry", oidc_flows.c.expires_at)
 
 user_preferences = Table("user_preferences", metadata,
     Column("user_id", Text, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),

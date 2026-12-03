@@ -12923,6 +12923,50 @@
         "summary": "Logout"
       }
     },
+    "/api/v1/auth/oidc/callback": {
+      "get": {
+        "operationId": "finish_oidc_api_v1_auth_oidc_callback_get",
+        "responses": {
+          "303": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Finish Oidc"
+      }
+    },
+    "/api/v1/auth/oidc/start": {
+      "get": {
+        "operationId": "start_oidc_api_v1_auth_oidc_start_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "return_to",
+            "required": false,
+            "schema": {
+              "default": "/overview",
+              "title": "Return To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Oidc"
+      }
+    },
     "/api/v1/batches/{id}": {
       "get": {
         "operationId": "batch_api_v1_batches__id__get",

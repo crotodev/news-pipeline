@@ -102,25 +102,49 @@ describe("local sign in", () => {
     expect(JSON.stringify(localStorage)).not.toContain("csrf");
     expect(screen.getByLabelText("Time range")).toHaveValue("24h");
   });
-  it("shows unavailable local login truthfully when the server rejects OIDC mode", async () => {
+  it("opens provider sign-in and hides ordinary local credentials in shared mode", async () => {
     const api = new ApiClient(
       vi
         .fn()
-        .mockImplementation((path: string) =>
-          Promise.resolve(
+        .mockImplementation(
+          async () =>
             new Response(
-              JSON.stringify(
-                path.endsWith("/auth/login")
-                  ? {
-                      type: "urn:news-analytics:problem:local_login_unavailable",
-                      detail: "Local login is unavailable",
-                    }
-                  : { detail: "Sign in required" },
-              ),
-              { status: path.endsWith("/auth/login") ? 403 : 401 },
+              JSON.stringify({ detail: "Authentication required" }),
+              { status: 401, headers: { "X-Analytics-Sign-In": "oidc" } },
             ),
+        ),
+    );
+    render(
+      <MemoryRouter initialEntries={["/login"]}>
+        <AppProviders client={api}>
+          <AppRoutes />
+        </AppProviders>
+      </MemoryRouter>,
+    );
+    expect(
+      await screen.findByRole("link", {
+        name: "Sign in with your identity provider",
+      }),
+    ).toHaveAttribute("href", "/api/v1/auth/oidc/start");
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+  });
+  it("shows unavailable local login truthfully when the server rejects OIDC mode", async () => {
+    const api = new ApiClient(
+      vi.fn().mockImplementation((path: string) =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify(
+              path.endsWith("/auth/login")
+                ? {
+                    type: "urn:news-analytics:problem:local_login_unavailable",
+                    detail: "Local login is unavailable",
+                  }
+                : { detail: "Sign in required" },
+            ),
+            { status: path.endsWith("/auth/login") ? 403 : 401 },
           ),
         ),
+      ),
     );
     const user = userEvent.setup();
     render(

@@ -259,6 +259,7 @@ async def test_oidc_mode_disallows_local_password_login(auth_env):
     app, client, factory = auth_env
     await add_user(factory)
     app.state.settings.auth_mode = "oidc"
+    client.base_url = httpx.URL("https://testserver")
     response = await login(client)
     assert response.status_code == 403 and response.json()["type"].endswith("local_login_unavailable")
 
