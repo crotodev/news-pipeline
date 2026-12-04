@@ -51,6 +51,14 @@ docker @live run --rm --no-deps analytics-migrate python -m app.ingestion.events
 
 The API, worker and scheduler read `integrations.env`. Configure allowed import roots and catalogs there using the worker's read-only `/pipeline` mount. For optional alert destinations or crawler worker registrations, set the file references shown in [the environment example](infra/analytics/analytics.env.example) and put the corresponding JSON under `local/integrations/`. The file contents use the configured destination or worker name as the key. A destination has an HTTPS `url` and optional `bearer_token`. A worker has a `token` of at least 32 characters and an allowed `spiders` list. To enable managed crawls, put the matching token in `local/crawl_token`, set `ANALYTICS_CRAWL_WORKER_ID` to the registered worker name, then run `docker @live --profile managed-crawl up -d --build scraper-control`. Treat these as startup settings and recreate the affected services after changes.
 
+For managed crawls in HTTPS/OIDC mode, enable the TLS overlay and the `managed-crawl` profile together. Provide a dedicated server certificate with the DNS SAN `analytics-web` in `local/crawl-tls/fullchain.pem`, its matching private key in `local/crawl-tls/privkey.pem`, and the signing CA's public PEM in `local/crawl-ca.pem`. The worker verifies the server name and chain on the unpublished internal TLS port 9443. The API authenticates its bearer token. The public web listener denies crawler control routes. Recreate `crawl-control-tls` and `scraper-control` when rotating the certificate or CA. Install an overlapping CA bundle on the worker first when rotating between issuers. Keep the CA signing key outside the deployment. See the [managed crawl configuration](docs/analytics/managed-crawls.md).
+
+Start the shared-mode worker with the configured HTTPS origin and both credential sets in place:
+
+```powershell
+docker @live -f compose.analytics-tls.yml --profile managed-crawl up -d --build scraper-control
+```
+
 ### Isolated demo
 
 Use a separate project whose name ends in `-demo`, with a separate database, session secret and browser origin. For a fresh demo alongside the live console:
@@ -58,13 +66,13 @@ Use a separate project whose name ends in `-demo`, with a separate database, ses
 ```powershell
 New-Item -ItemType Directory -Force infra/analytics/local/demo | Out-Null
 py -3.11 -c "from pathlib import Path; import secrets; root=Path('infra/analytics/local/demo'); [(root/name).open('x').write(secrets.token_urlsafe(48)) for name in ('db_password','session_secret')]"
-@('ANALYTICS_WEB_PORT=18081','ANALYTICS_PUBLIC_ORIGIN=http://localhost:18081') | Set-Content -Encoding ascii infra/analytics/local/demo/compose.env
+@('ANALYTICS_DEMO_WEB_PORT=18081') | Set-Content -Encoding ascii infra/analytics/local/demo/compose.env
 $demo = @('compose', '--env-file', 'infra/analytics/local/demo/compose.env', '-p', 'news-analytics-demo', '-f', 'docker-compose.yml', '-f', 'compose.analytics.yml', '-f', 'compose.analytics-demo.yml')
 docker @demo up -d --build
 docker @demo run --rm --no-deps analytics-api python -m app.cli.bootstrap_admin --email demo-admin@example.test
 ```
 
-Open [the demo console](http://localhost:18081), rotate the initial password and follow **Explore the demo articles** in the banner. The seed writes three synthetic articles dated October 17, 2026. Repeated seeding preserves their receipt identities. The default demo runs with live ingestion, crawlers, monitoring and scheduling disabled. Run `docker @demo down` or `docker @live down` to stop the corresponding project and retain its data.
+Open [the demo console](http://127.0.0.1:18081), rotate the initial password and follow **Explore the demo articles** in the banner. Use `localhost` for live and `127.0.0.1` for demo, so each host has its own session cookie. The demo overlay configures its trusted origin from `ANALYTICS_DEMO_WEB_PORT`. The seed writes three synthetic articles dated October 17, 2026. Repeated seeding preserves their receipt identities. The default demo runs with live ingestion, crawlers, monitoring and scheduling disabled. Run `docker @demo down` or `docker @live down` to stop the corresponding project and retain its data.
 
 ### Verify a live test deployment
 

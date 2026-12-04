@@ -2,6 +2,10 @@
 import json
 from pathlib import Path
 import subprocess
+from datetime import datetime, timezone
+import runpy
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -41,7 +45,8 @@ def test_proxy_only_for_browser_api_and_redacts_queries():
     assert "access_log off" in proxy and "$request_uri" not in proxy
 
 
-def test_demo_has_its_own_database_and_banner():
+def test_demo_has_its_own_database_and_banner(monkeypatch):
+    monkeypatch.delenv("ANALYTICS_DEMO_WEB_PORT", raising=False)
     services = deployment("compose.analytics-demo.yml", all_profiles=False)
     assert set(services) == {"analytics-" + name for name in
                              ("db", "migrate", "api", "worker", "purge", "web", "seed")}
@@ -50,6 +55,8 @@ def test_demo_has_its_own_database_and_banner():
         assert all(v["type"] == "volume" for v in services["analytics-" + name].get("volumes", []))
     assert services["analytics-db"]["environment"]["POSTGRES_DB"] == "analytics_demo"
     assert "DEMO" in services["analytics-web"]["environment"]["ANALYTICS_BANNER"]
+    assert json.loads(services["analytics-api"]["environment"]["ANALYTICS_TRUSTED_ORIGINS"]) == ["http://127.0.0.1:18081"]
+    assert services["analytics-web"]["ports"][0]["published"] == "18081"
     assert services["analytics-seed"]["depends_on"]["analytics-migrate"]["condition"] == "service_completed_successfully"
 
 
@@ -82,10 +89,45 @@ def test_tls_exposes_one_loopback_port_and_trusts_only_its_proxy(monkeypatch):
     assert json.loads(api["environment"]["ANALYTICS_TRUSTED_ORIGINS"]) == ["https://localhost:18443"]
     assert {"--no-proxy-headers", "--no-access-log"} <= set(api["command"])
 
+    proxy = services["crawl-control-tls"]
+    assert proxy["network_mode"] == "service:analytics-web"
+    assert proxy["profiles"] == ["managed-crawl"] and not proxy.get("ports")
+    worker = services["scraper-control"]["environment"]
+    assert worker["CRAWL_CONTROL_API_URL"] == "https://analytics-web:9443"
+    assert worker["CRAWL_CONTROL_CA_FILE"] == "/run/crawl-ca/ca.pem"
+
+
+@pytest.mark.parametrize(("case", "accepted"), [
+    ("current", True), ("before_batch", False), ("stale", False), ("missing_clock", False),
+    ("enriched_behind", False), ("events_behind", False), ("missing_events", False),
+    ("unavailable", False), ("duplicate_clock", False), ("expired_clock", False),
+])
+def test_smoke_requires_post_batch_zero_on_all_relevant_topics(case, accepted):
+    check = runpy.run_path(str(ROOT / "scripts/analytics_smoke.py"))["caught_up"]
+    boundary = datetime(2026, 10, 17, 12, tzinfo=timezone.utc)
+    stamp = boundary.timestamp() + (-1 if case == "before_batch" else 1)
+    def point(name, value, **labels):
+        return dict(name="pipeline_" + name, value=value, labels=labels)
+    clock = point("collector_observed_timestamp_seconds", stamp)
+    series = [point("collector_fresh", 1), point("spark_backlog", 0, topic="raw_news")]
+    if case != "missing_clock":
+        series.append(clock)
+    if case == "duplicate_clock":
+        series.append(clock.copy())
+    for topic in ("raw_news", "enriched_news", "pipeline_events"):
+        if case == "missing_events" and topic == "pipeline_events":
+            continue
+        behind = (case, topic) in {("enriched_behind", "enriched_news"), ("events_behind", "pipeline_events")}
+        series.append(point("analytics_lag", int(behind), topic=topic))
+    if case == "unavailable":
+        series.append(point("offset_unavailable", 1, topic="raw_news", stage="spark"))
+    as_of = boundary.timestamp() + (32 if case == "expired_clock" else 2)
+    data = dict(state="stale" if case == "stale" else "ok", series=series,
+                as_of=datetime.fromtimestamp(as_of, timezone.utc).isoformat())
+    assert bool(check(data, boundary)) is accepted
+
 
 def test_marker_is_unique_and_contains_no_synthetic_enrichment():
-    import runpy
-    from datetime import datetime, timezone
     smoke = runpy.run_path(str(ROOT / "scripts/analytics_smoke.py"))
     now = datetime.now(timezone.utc)
     a, b = (smoke["article"](marker, now) for marker in ("smokea", "smokeb"))

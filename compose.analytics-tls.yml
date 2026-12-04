@@ -13,6 +13,28 @@ services:
     networks:
       default:
         ipv4_address: ${ANALYTICS_PROXY_IP:-172.28.231.10}
+  crawl-control-tls:
+    profiles: [managed-crawl]
+    image: nginx:stable-alpine
+    network_mode: service:analytics-web
+    volumes:
+      - ./infra/analytics/crawl-control-tls.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${ANALYTICS_CRAWL_TLS_DIR:-./infra/analytics/local/crawl-tls}:/run/crawl-tls:ro
+    healthcheck:
+      test: [CMD, nginx, -t]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+    mem_limit: 96m
+    restart: unless-stopped
+  scraper-control:
+    depends_on:
+      crawl-control-tls: {condition: service_healthy}
+    environment:
+      CRAWL_CONTROL_API_URL: https://analytics-web:9443
+      CRAWL_CONTROL_CA_FILE: /run/crawl-ca/ca.pem
+    volumes:
+      - ${ANALYTICS_CRAWL_CA_FILE:-./infra/analytics/local/crawl-ca.pem}:/run/crawl-ca/ca.pem:ro
 networks:
   default:
     ipam:

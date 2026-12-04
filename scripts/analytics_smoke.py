@@ -71,6 +71,33 @@ def get(client, route, **params):
     return response.json()
 
 
+def caught_up(metrics, batch_boundary):
+    """Require one fresh, post-batch collector snapshot covering each expected topic."""
+    if metrics["state"] != "ok" or not metrics.get("as_of"):
+        return None
+    series = metrics["series"]
+
+    def values(name, **labels):
+        return [p["value"] for p in series if p["name"] == "pipeline_" + name
+                and all(p["labels"].get(k) == v for k, v in labels.items())]
+
+    clocks = values("collector_observed_timestamp_seconds")
+    if len(clocks) != 1 or clocks[0] is None or values("collector_fresh") != [1]:
+        return None
+    observed = datetime.fromtimestamp(clocks[0], timezone.utc)
+    age = (datetime.fromisoformat(metrics["as_of"]) - observed).total_seconds()
+    if observed < batch_boundary or not 0 <= age <= 30:
+        return None
+    for stage, metric, topics in (
+        ("spark", "spark_backlog", ["raw_news"]),
+        ("analytics", "analytics_lag", ["raw_news", "enriched_news", "pipeline_events"]),
+    ):
+        for topic in topics:
+            if values(metric, topic=topic) != [0] or 1 in values("offset_unavailable", stage=stage, topic=topic):
+                return None
+    return observed
+
+
 def smoke(args):
     if not __debug__:
         raise RuntimeError("Run smoke with Python assertions enabled")
@@ -117,13 +144,11 @@ def smoke(args):
                     return batch
         batch = until(committed, "completed Spark source offsets and both required sinks", args.timeout)
         print("Completed Spark batch", batch["id"], "offsets", batch["source_offsets"], flush=True)
-        for name in ("spark_backlog", "analytics_lag"):
-            def caught_up():
-                data = get(client, "operations/metrics/" + name)
-                return any(p["name"] == "pipeline_" + name and p["labels"].get("topic") == "raw_news"
-                           and p["value"] == 0 for p in data["series"])
-            until(caught_up, name + " measured at zero for raw_news", args.timeout)
-        print("Verified measured Spark backlog and independent analytics lag", flush=True)
+        boundary = datetime.fromisoformat(batch["observed_at"])
+        observed = until(lambda: caught_up(get(client, "operations/metrics/pipeline_status"), boundary),
+                         "post-batch zero Spark raw backlog and analytics raw/enriched/event lag", args.timeout)
+        print(f"Zero Spark raw backlog and analytics raw/enriched/event lag at {observed.isoformat()} "
+              f"after batch boundary {boundary.isoformat()}", flush=True)
 
         command = ["node", str(ROOT / "apps/analytics-web/scripts/smoke-browser.mjs"), base, marker]
         subprocess.run(command, check=True, timeout=90)
