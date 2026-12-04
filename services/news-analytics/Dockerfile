@@ -10,7 +10,8 @@ COPY migrations ./migrations
 # Preserve app/domain/contracts.py's repository-relative contract location.
 COPY --from=contracts /analytics/v1 /workspace/contracts/analytics/v1
 RUN pip install --constraint requirements.lock . \
-    && useradd --uid 10001 --create-home analytics
+    && useradd --uid 10001 --create-home analytics \
+    && install -d -o 10001 -g 10001 /var/lib/analytics/artifacts
 USER 10001
 EXPOSE 8000
 CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers", "--no-access-log"]

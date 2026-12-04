@@ -1,0 +1,219 @@
+name: news-analytics
+
+x-backend: &backend
+  image: ${COMPOSE_PROJECT_NAME}-backend
+  build:
+    context: ./services/news-analytics
+    target: production
+    additional_contexts:
+      contracts: ./contracts
+  entrypoint: [python, -m, app.cli.container]
+  env_file:
+    - &settings-file
+      path: ${ANALYTICS_SETTINGS_FILE:-./infra/analytics/local/settings.env}
+      required: false
+  environment: &environment
+    POSTGRES_DB: ${ANALYTICS_DB_NAME:-analytics}
+    COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME}
+    ANALYTICS_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    ANALYTICS_CLUSTER_GENERATION: ${ANALYTICS_CLUSTER_GENERATION:-local-1}
+    ANALYTICS_PROMETHEUS_URL: http://prometheus:9090
+    ANALYTICS_ARTIFACT_ROOT: /var/lib/analytics/artifacts
+    ANALYTICS_TRUSTED_ORIGINS: '["${ANALYTICS_PUBLIC_ORIGIN:-http://localhost:8080}"]'
+  secrets: [db_password, session_secret]
+  restart: unless-stopped
+  mem_limit: 512m
+
+x-migrated: &migrated
+  analytics-migrate: {condition: service_completed_successfully}
+
+services:
+  kafka:
+    container_name: !reset null
+    ports: !reset []
+    environment:
+      KAFKA_LOG_RETENTION_BYTES: 134217728
+      KAFKA_LOG_SEGMENT_BYTES: 33554432
+    mem_limit: 1536m
+  kafka-init:
+    container_name: !reset null
+    mem_limit: 640m
+  mongodb:
+    container_name: !reset null
+    ports: !reset []
+    profiles: [mongo]
+    mem_limit: 512m
+  news-model-api:
+    container_name: !reset null
+    ports: !reset []
+    volumes: !override
+      - ${ANALYTICS_MODEL_ROOT:-./services/news-model-api/models}/sentiment_model:/app/models/sentiment_model:ro
+      - ${ANALYTICS_MODEL_ROOT:-./services/news-model-api/models}/topic_model:/app/models/topic_model:ro
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      WEB_CONCURRENCY: "1"
+    deploy:
+      resources:
+        limits: {memory: 4G, cpus: "2"}
+  news-streamer:
+    container_name: !reset null
+    environment:
+      KAFKA_CLUSTER_GENERATION: ${ANALYTICS_CLUSTER_GENERATION:-local-1}
+      PYSPARK_SUBMIT_ARGS: --master local[2] --driver-memory 1200m --conf spark.sql.shuffle.partitions=4 --conf spark.ui.enabled=false pyspark-shell
+    depends_on:
+      analytics-checkpoint: {condition: service_completed_successfully}
+    mem_limit: 4g
+    cpus: 3
+  news-scraper:
+    container_name: !reset null
+  analytics-db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: analytics
+      POSTGRES_DB: ${ANALYTICS_DB_NAME:-analytics}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes: [analytics-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U analytics -d "$$POSTGRES_DB"']
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    mem_limit: 768m
+    restart: unless-stopped
+  analytics-migrate:
+    <<: *backend
+    command: [alembic, upgrade, head]
+    depends_on:
+      analytics-db: {condition: service_healthy}
+    restart: "no"
+  analytics-api:
+    <<: *backend
+    env_file:
+      - *settings-file
+      - &integrations-file
+        path: ${ANALYTICS_INTEGRATIONS_FILE:-./infra/analytics/local/integrations.env}
+        required: false
+      - path: ${ANALYTICS_AUTH_FILE:-./infra/analytics/local/auth.env}
+        required: false
+    command: [uvicorn, "app.main:create_app", --factory, --host, 0.0.0.0, --port, "8000", --no-proxy-headers, --no-access-log]
+    volumes:
+      - analytics-artifacts:/var/lib/analytics/artifacts
+      - ${ANALYTICS_AUTH_DIR:-./infra/analytics/local/auth}:/run/analytics-auth:ro
+      - ${ANALYTICS_INTEGRATION_DIR:-./infra/analytics/local/integrations}:/run/analytics-integrations:ro
+    depends_on: *migrated
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready',timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  analytics-ingester:
+    <<: *backend
+    command: [python, -m, app.ingestion.main]
+    depends_on:
+      <<: *migrated
+      kafka-init: {condition: service_completed_successfully}
+  analytics-checkpoint:
+    image: ${COMPOSE_PROJECT_NAME}-news-streamer
+    command: [python, -c, "from telemetry import CheckpointState; CheckpointState('/app/data/checkpoints/raw_news')"]
+    volumes: [streamer-data:/app/data]
+    restart: "no"
+    mem_limit: 128m
+  analytics-collector:
+    <<: *backend
+    command: [python, -m, app.collector.main]
+    environment:
+      <<: *environment
+      ANALYTICS_COLLECTOR_HOST: 0.0.0.0
+      ANALYTICS_COLLECTOR_PROBE_URLS: '{"model_api":"http://news-model-api:9000/ready"}'
+      ANALYTICS_COLLECTOR_MODEL_INVENTORY_URL: http://news-model-api:9000/models
+      ANALYTICS_COLLECTOR_STORAGE_PATHS: '{"checkpoint_free":"/pipeline/checkpoints","parquet_free":"/pipeline/parquet"}'
+      SPARK_GENERATION_FILE: /pipeline/checkpoints/raw_news/pipeline_metadata_v1/generation.json
+    volumes: [streamer-data:/pipeline:ro]
+    depends_on:
+      <<: *migrated
+      analytics-checkpoint: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; assert b'pipeline_collector_fresh 1' in urllib.request.urlopen('http://localhost:9108/metrics',timeout=3).read()"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  analytics-worker:
+    <<: *backend
+    env_file: [*settings-file, *integrations-file]
+    command: [python, -m, app.jobs.main, worker]
+    volumes:
+      - streamer-data:/pipeline:ro
+      - analytics-artifacts:/var/lib/analytics/artifacts
+      - ${ANALYTICS_INTEGRATION_DIR:-./infra/analytics/local/integrations}:/run/analytics-integrations:ro
+    depends_on: *migrated
+  analytics-scheduler:
+    <<: *backend
+    env_file: [*settings-file, *integrations-file]
+    volumes:
+      - ${ANALYTICS_INTEGRATION_DIR:-./infra/analytics/local/integrations}:/run/analytics-integrations:ro
+    command: [python, -m, app.cli.periodic, tick, "30"]
+    depends_on:
+      <<: *migrated
+      analytics-collector: {condition: service_healthy}
+      prometheus: {condition: service_healthy}
+  analytics-purge:
+    <<: *backend
+    command: [python, -m, app.cli.periodic, purge, "300"]
+    depends_on: *migrated
+    volumes: [analytics-artifacts:/var/lib/analytics/artifacts]
+  analytics-web:
+    build: {context: ., dockerfile: apps/analytics-web/Dockerfile}
+    environment:
+      ANALYTICS_BANNER: ""
+    ports: ["127.0.0.1:${ANALYTICS_WEB_PORT:-8080}:8080"]
+    depends_on:
+      analytics-api: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 128m
+    restart: unless-stopped
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=30d, --storage.tsdb.retention.size=512MB]
+    volumes:
+      - ./infra/analytics/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - analytics-metrics:/prometheus
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 768m
+    restart: unless-stopped
+  scraper-control:
+    profiles: [managed-crawl]
+    build: {context: ./services/news-scraper, target: production}
+    entrypoint: [/bin/sh, -ec]
+    command: ['export CRAWL_WORKER_TOKEN="$$(cat /run/secrets/crawl_token)"; exec python control_worker.py']
+    secrets: [crawl_token]
+    environment:
+      CRAWL_CONTROL_API_URL: http://analytics-api:8000
+      CRAWL_WORKER_ID: ${ANALYTICS_CRAWL_WORKER_ID:-local-crawler}
+      SINK_CLASS: news_scraper.sinks.kafka.KafkaSink
+      SINK_SETTINGS: '{"bootstrap_servers":"kafka:29092","topic":"raw_news"}'
+    depends_on:
+      analytics-api: {condition: service_healthy}
+      kafka-init: {condition: service_completed_successfully}
+    mem_limit: 768m
+    restart: unless-stopped
+volumes:
+  analytics-data:
+  analytics-artifacts:
+  analytics-metrics:
+secrets:
+  db_password:
+    file: ${ANALYTICS_DB_PASSWORD_FILE:-./infra/analytics/local/db_password}
+  session_secret:
+    file: ${ANALYTICS_SESSION_SECRET_FILE:-./infra/analytics/local/session_secret}
+  crawl_token:
+    file: ${ANALYTICS_CRAWL_TOKEN_FILE:-./infra/analytics/local/crawl_token}

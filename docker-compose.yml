@@ -61,9 +61,11 @@ services:
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
+        set -eu
         echo "Creating Kafka topics..."
         kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic raw_news --partitions 3 --replication-factor 1
         kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic enriched_news --partitions 3 --replication-factor 1
+        kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic pipeline_events --partitions 3 --replication-factor 1
         echo "Topics created:"
         kafka-topics --bootstrap-server kafka:29092 --list
     restart: "no"

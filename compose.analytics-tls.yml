@@ -1,0 +1,20 @@
+# Add after compose.analytics.yml for a locally bound HTTPS endpoint.
+services:
+  analytics-api:
+    environment:
+      ANALYTICS_SESSION_COOKIE_SECURE: "true"
+      ANALYTICS_TRUSTED_ORIGINS: '["${ANALYTICS_PUBLIC_ORIGIN:?Set an exact HTTPS public origin}"]'
+      ANALYTICS_TRUSTED_PROXY_IPS: '["${ANALYTICS_PROXY_IP:-172.28.231.10}"]'
+  analytics-web:
+    ports: !override ["127.0.0.1:${ANALYTICS_TLS_PORT:-8443}:8443"]
+    volumes:
+      - ./infra/analytics/tls.conf:/etc/nginx/analytics/tls.conf:ro
+      - ${ANALYTICS_TLS_DIR:-./infra/analytics/local/tls}:/run/analytics-tls:ro
+    networks:
+      default:
+        ipv4_address: ${ANALYTICS_PROXY_IP:-172.28.231.10}
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${ANALYTICS_SUBNET:-172.28.231.0/24}

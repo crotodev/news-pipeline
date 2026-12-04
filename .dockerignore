@@ -1,0 +1,12 @@
+**
+!apps/
+!apps/analytics-web/
+!apps/analytics-web/**
+apps/analytics-web/node_modules/
+apps/analytics-web/dist/
+apps/analytics-web/playwright-report/
+apps/analytics-web/test-results/
+apps/analytics-web/.env*
+!infra/
+!infra/analytics/
+!infra/analytics/nginx.conf

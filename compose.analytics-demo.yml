@@ -1,0 +1,61 @@
+name: news-analytics-demo
+services:
+  analytics-db:
+    environment: {POSTGRES_DB: analytics_demo}
+  analytics-migrate:
+    env_file: !reset []
+    environment: {POSTGRES_DB: analytics_demo, ANALYTICS_PROMETHEUS_URL: !reset null}
+  analytics-api:
+    volumes: !override [analytics-artifacts:/var/lib/analytics/artifacts]
+    env_file: !reset []
+    environment: {POSTGRES_DB: analytics_demo, ANALYTICS_PROMETHEUS_URL: !reset null}
+  analytics-worker:
+    volumes: !override [analytics-artifacts:/var/lib/analytics/artifacts]
+    env_file: !reset []
+    environment: {POSTGRES_DB: analytics_demo, ANALYTICS_PROMETHEUS_URL: !reset null}
+  analytics-purge:
+    env_file: !reset []
+    environment: {POSTGRES_DB: analytics_demo, ANALYTICS_PROMETHEUS_URL: !reset null}
+  analytics-web:
+    environment:
+      ANALYTICS_BANNER: '<aside role="status" style="background:#ffde70;color:#201800;padding:10px;text-align:center;font-weight:700">DEMO · Synthetic article data · <a href="/explore?from=2026-10-16T00%3A00%3A00Z&amp;to=2026-10-18T00%3A00%3A00Z">Explore the demo articles</a></aside>'
+    depends_on:
+      analytics-seed: {condition: service_completed_successfully}
+  analytics-seed:
+    env_file: !reset []
+    extends: {file: compose.analytics.yml, service: analytics-migrate}
+    command: [python, -m, app.cli.seed_demo]
+    environment: {POSTGRES_DB: analytics_demo, ANALYTICS_PROMETHEUS_URL: !reset null}
+    depends_on:
+      analytics-migrate: {condition: service_completed_successfully}
+  kafka:
+    profiles: !override [live-only]
+  kafka-init:
+    profiles: !override [live-only]
+  news-streamer:
+    profiles: !override [live-only]
+  news-model-api:
+    profiles: !override [live-only]
+  analytics-checkpoint:
+    profiles: !override [live-only]
+  analytics-collector:
+    profiles: !override [live-only]
+  analytics-ingester:
+    profiles: !override [live-only]
+  analytics-scheduler:
+    profiles: !override [live-only]
+  prometheus:
+    profiles: !override [live-only]
+  scraper-control:
+    profiles: !override [live-only]
+  news-scraper:
+    profiles: !override [live-only]
+  mongodb:
+    profiles: !override [live-only]
+
+
+secrets:
+  db_password:
+    file: ${ANALYTICS_DEMO_DB_PASSWORD_FILE:-./infra/analytics/local/demo/db_password}
+  session_secret:
+    file: ${ANALYTICS_DEMO_SESSION_SECRET_FILE:-./infra/analytics/local/demo/session_secret}
