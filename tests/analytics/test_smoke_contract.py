@@ -101,11 +101,15 @@ def test_tls_exposes_one_loopback_port_and_trusts_only_its_proxy(monkeypatch):
     ("current", True), ("before_batch", False), ("stale", False), ("missing_clock", False),
     ("enriched_behind", False), ("events_behind", False), ("missing_events", False),
     ("unavailable", False), ("duplicate_clock", False), ("expired_clock", False),
+    ("old_kafka", False), ("old_analytics", False), ("missing_kafka", False),
+    ("missing_analytics", False), ("duplicate_kafka", False), ("duplicate_analytics", False),
+    ("stale_kafka", False), ("future_analytics", False),
+    ("null_kafka", False), ("nonfinite_analytics", False), ("at_boundary", True),
 ])
 def test_smoke_requires_post_batch_zero_on_all_relevant_topics(case, accepted):
     check = runpy.run_path(str(ROOT / "scripts/analytics_smoke.py"))["caught_up"]
     boundary = datetime(2026, 10, 17, 12, tzinfo=timezone.utc)
-    stamp = boundary.timestamp() + (-1 if case == "before_batch" else 1)
+    stamp = boundary.timestamp() + {"before_batch": -1, "stale_kafka": 31}.get(case, 1)
     def point(name, value, **labels):
         return dict(name="pipeline_" + name, value=value, labels=labels)
     clock = point("collector_observed_timestamp_seconds", stamp)
@@ -114,6 +118,26 @@ def test_smoke_requires_post_batch_zero_on_all_relevant_topics(case, accepted):
         series.append(clock)
     if case == "duplicate_clock":
         series.append(clock.copy())
+    for stage in ("kafka", "analytics"):
+        if case == "missing_" + stage:
+            continue
+        stage_stamp = stamp
+        if case == "old_" + stage:
+            stage_stamp = boundary.timestamp() - 1
+        if case == "future_" + stage:
+            stage_stamp += 60
+        if case == "stale_" + stage:
+            stage_stamp = boundary.timestamp()
+        if case == "at_boundary":
+            stage_stamp = boundary.timestamp()
+        if case == "null_" + stage:
+            stage_stamp = None
+        if case == "nonfinite_" + stage:
+            stage_stamp = float("nan")
+        stage_clock = point("evidence_timestamp_seconds", stage_stamp, stage=stage)
+        series.append(stage_clock)
+        if case == "duplicate_" + stage:
+            series.append(stage_clock.copy())
     for topic in ("raw_news", "enriched_news", "pipeline_events"):
         if case == "missing_events" and topic == "pipeline_events":
             continue
@@ -121,7 +145,7 @@ def test_smoke_requires_post_batch_zero_on_all_relevant_topics(case, accepted):
         series.append(point("analytics_lag", int(behind), topic=topic))
     if case == "unavailable":
         series.append(point("offset_unavailable", 1, topic="raw_news", stage="spark"))
-    as_of = boundary.timestamp() + (32 if case == "expired_clock" else 2)
+    as_of = boundary.timestamp() + (32 if case in ("expired_clock", "stale_kafka") else 2)
     data = dict(state="stale" if case == "stale" else "ok", series=series,
                 as_of=datetime.fromtimestamp(as_of, timezone.utc).isoformat())
     assert bool(check(data, boundary)) is accepted

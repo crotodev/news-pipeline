@@ -72,7 +72,7 @@ def get(client, route, **params):
 
 
 def caught_up(metrics, batch_boundary):
-    """Require one fresh, post-batch collector snapshot covering each expected topic."""
+    """Require fresh collector, Kafka and analytics DB clocks covering the completed batch."""
     if metrics["state"] != "ok" or not metrics.get("as_of"):
         return None
     series = metrics["series"]
@@ -81,13 +81,18 @@ def caught_up(metrics, batch_boundary):
         return [p["value"] for p in series if p["name"] == "pipeline_" + name
                 and all(p["labels"].get(k) == v for k, v in labels.items())]
 
-    clocks = values("collector_observed_timestamp_seconds")
-    if len(clocks) != 1 or clocks[0] is None or values("collector_fresh") != [1]:
+    if values("collector_fresh") != [1]:
         return None
-    observed = datetime.fromtimestamp(clocks[0], timezone.utc)
-    age = (datetime.fromisoformat(metrics["as_of"]) - observed).total_seconds()
-    if observed < batch_boundary or not 0 <= age <= 30:
-        return None
+    as_of = datetime.fromisoformat(metrics["as_of"]).timestamp()
+    earliest = max(batch_boundary.timestamp(), as_of - 30)
+    collector_clock = values("collector_observed_timestamp_seconds")
+    for clocks in (
+        collector_clock,
+        values("evidence_timestamp_seconds", stage="kafka"),
+        values("evidence_timestamp_seconds", stage="analytics"),
+    ):
+        if len(clocks) != 1 or type(clocks[0]) not in (int, float) or not earliest <= clocks[0] <= as_of:
+            return None
     for stage, metric, topics in (
         ("spark", "spark_backlog", ["raw_news"]),
         ("analytics", "analytics_lag", ["raw_news", "enriched_news", "pipeline_events"]),
@@ -95,7 +100,7 @@ def caught_up(metrics, batch_boundary):
         for topic in topics:
             if values(metric, topic=topic) != [0] or 1 in values("offset_unavailable", stage=stage, topic=topic):
                 return None
-    return observed
+    return datetime.fromtimestamp(collector_clock[0], timezone.utc)
 
 
 def smoke(args):
