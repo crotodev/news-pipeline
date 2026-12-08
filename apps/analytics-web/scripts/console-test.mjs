@@ -5,6 +5,7 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 const web = fileURLToPath(new URL("../", import.meta.url));
 const project = "analytics-test-task29-browser-" + process.pid;
 const api = project + "-api";
+const verifyReplay = process.argv.includes("--release-replay");
 const image = process.env.ANALYTICS_CONSOLE_TEST_IMAGE;
 if (image && !/^[a-zA-Z0-9][a-zA-Z0-9/_.:-]*$/.test(image))
   throw Error("Invalid test image name");
@@ -16,6 +17,7 @@ const override = `services:
       - ./services/news-analytics/migrations:/workspace/services/news-analytics/migrations:ro
       - ./contracts:/workspace/contracts:ro
       - ./apps/analytics-web/tests/e2e/serve_console_api.py:/workspace/services/news-analytics/serve_console_api.py:ro
+      - ./apps/analytics-web/tests/e2e/verify_console_replay.py:/workspace/services/news-analytics/verify_console_replay.py:ro
 `;
 function docker(args, input) {
   const r = spawnSync("docker", args, {
@@ -65,7 +67,7 @@ for (const [command, format] of [
 }
 console.log("Owned fixture project", project);
 try {
-  compose(["up", "-d", "--wait", "postgres"]);
+  compose(["up", "-d", "--wait", "postgres", ...(verifyReplay ? ["kafka"] : [])]);
   if (!image) compose(["build", "tests"]);
   compose([
     "run",
@@ -115,6 +117,9 @@ try {
     { cwd: web, stdio: "inherit", windowsHide: true },
   );
   process.exitCode = result.status ?? 1;
+  if (result.status === 0 && verifyReplay) {
+    docker(["exec", api, "python", "verify_console_replay.py"]);
+  }
 } finally {
   compose(["down", "--volumes", "--remove-orphans"]);
 }

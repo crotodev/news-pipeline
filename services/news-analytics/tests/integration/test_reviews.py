@@ -44,6 +44,16 @@ async def request_body(env):
 
 
 @pytest.mark.asyncio
+async def test_review_requires_both_sample_bounds(quality_env):
+    _, client, _, _, _, csrf = quality_env
+    body = await request_body(quality_env)
+    body["sample"]["filters"]["from"] = "2000-01-01T00:00:00Z"
+    body["sample"]["filters"].pop("to")
+    response = await client.post("/api/v1/reviews", json=body, headers={"X-CSRF-Token": csrf})
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
 async def test_review_create_update_preserves_actor_model_sample_and_predictions(
     quality_env,
 ):

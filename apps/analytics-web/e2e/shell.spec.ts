@@ -15,9 +15,14 @@ const capabilities = {
   integrations: [],
 };
 async function session(page: Page) {
+  let preferences = { timezone: "UTC", theme: "system", preferences: {} };
   await page.route("**/api/v1/**", (route) =>
     route.fulfill({
-      json: route.request().url().endsWith("/me")
+      json: route.request().url().includes("/preferences")
+        ? (preferences = { ...preferences, ...(route.request().postDataJSON() || {}) })
+        : /\/api\/v1\/(views|annotations|alerts\/rules|alerts\/incidents|alert-rules|incidents)(?:[/?]|$)/.test(route.request().url())
+        ? { request_id: "fixture-r", items: [], next_cursor: null }
+        : route.request().url().endsWith("/me")
         ? identity
         : /\/api\/v1\/(overview|streaming|sources|events)(?:[/?]|$)/.test(
               route.request().url(),

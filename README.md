@@ -21,6 +21,8 @@ The News Pipeline automatically collects articles from major news outlets, class
 
 ## Run the analytics console
 
+The [operator guide](docs/analytics/operator-guide.md) covers daily investigations, sharing and bounded jobs. The [recovery runbook](docs/analytics/runbook.md) covers degraded dependencies, data gaps, backup and isolated restore. See [release validation](docs/analytics/release-validation.md) for measured capacity, acceptance coverage and known limits.
+
 From the repository root, initialize the submodules and use Docker Compose 2.24.4 or later. The live console requires local ONNX sentiment and topic models with their tokenizers under `ANALYTICS_MODEL_ROOT`. Set this path in the Compose environment file. The model service opens these directories read-only and runs offline.
 
 The following PowerShell commands create credentials for a fresh local installation. The Python command creates each secret file exclusively. Keep existing files when restarting a project.

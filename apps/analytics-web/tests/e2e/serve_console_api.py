@@ -16,8 +16,8 @@ from app.config import Settings, CrawlWorkerCredential, ImportEntry, RetentionPo
 from app.db import create_engine
 from app.main import create_app
 from app.models.access import users
-from app.models.articles import ingest_receipts
-from app.domain.identity import stable_id
+from app.repositories.articles import ArticleRepository
+from app.domain.normalization import Transport
 
 
 async def seed(settings):
@@ -29,9 +29,11 @@ async def seed(settings):
                 await session.execute(users.insert().values(id=role, subject="local:"+role,
                     email=role+"@example.test", password_hash=digest, role=role))
             record = json.loads(Path("/workspace/contracts/analytics/v1/raw-valid.json").read_text())
-            await session.execute(ingest_receipts.insert().values(id="console-receipt", cluster_generation="fixture",
-                topic="raw_news", partition=0, offset=1, origin="raw", payload_json=record,
-                payload_hash=stable_id("fixture",1), received_at=datetime.now(timezone.utc)))
+            record.pop("_pipeline")
+            outcome = await ArticleRepository(session).project(
+                json.dumps(record).encode(), Transport("fixture", "raw_news", 0, 1),
+                received_at=datetime.now(timezone.utc), origin="raw")
+            assert outcome.revision_id and not outcome.quarantined
             return record
     finally:
         await engine.dispose()

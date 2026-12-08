@@ -121,7 +121,7 @@ async def run_retention(context,payload,settings,storage):
                 count=0
                 if policy.raw_payload_days:
                     rows=(await session.execute(select(ingest_receipts.c.id,ingest_receipts.c.received_at).where(
-                        ingest_receipts.c.received_at<cutoff,ingest_receipts.c.payload_json.is_not(None),
+                        ingest_receipts.c.received_at<cutoff,func.jsonb_typeof(ingest_receipts.c.payload_json)=='object',
                         ingest_receipts.c.payload_expired_at.is_(None),ingest_receipts.c.origin.in_(['raw','enriched','import']))
                         .order_by(ingest_receipts.c.received_at,ingest_receipts.c.id).limit(policy.chunk_rows)
                         .with_for_update())).all()

@@ -14,6 +14,30 @@ async def test_disabled_policy_and_explicit_blocked_detail(auth_env):
     assert state['article_detail']=='blocked_unaggregated_queries'
 
 @pytest.mark.asyncio
+async def test_json_null_receipt_has_no_payload_bytes_to_expire(auth_env,tmp_path):
+    from sqlalchemy import update, text
+    from app.models.articles import ingest_receipts
+    from app.jobs.retention import RetentionPolicy
+    from app.jobs.worker import Worker
+    from app.jobs.runtime import registry
+    from app.jobs.store import JobStore
+    from app.jobs.handlers import JobKind
+    from app.auth.permissions import Principal
+    env = await configured(auth_env,tmp_path)
+    store, _ = await queued(env)
+    await Worker(store,'import').run_once()
+    async with env[2]() as session, session.begin():
+        await session.execute(update(ingest_receipts).values(payload_json=text("'null'::jsonb"),
+            received_at=text("now()-interval '10 days'")))
+    env[0].state.settings.retention_policy = RetentionPolicy(raw_payload_days=1)
+    store = JobStore(env[2],registry(env[0].state.settings,env[2],env[2],None))
+    await store.enqueue(Principal('owner','owner@example.test','operator'),JobKind.RETENTION,{},
+                                 idempotency_key='json-null',request_id='test')
+    await Worker(store,'retainer').run_once()
+    async with env[2]() as session:
+        assert (await session.execute(select(ingest_receipts.c.payload_expired_at))).one() == (None,)
+
+@pytest.mark.asyncio
 async def test_retained_counts_payload_expiry_preserves_rows(auth_env,tmp_path):
     from app.jobs.worker import Worker
     from app.models.articles import ingest_receipts,article_revisions

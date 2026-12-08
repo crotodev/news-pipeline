@@ -226,9 +226,13 @@ test("@console operator reviews bounded jobs and confirms a frozen replay", asyn
     page.getByRole("button", { name: /^import ·/ }).first(),
   ).toBeVisible();
   await page.getByRole("button", { name: "Replay receipts" }).click();
+  const receipts = await page.request.get("/api/v1/articles?grain=receipt&time_basis=received");
+  expect(receipts.ok()).toBeTruthy();
+  const [source] = (await receipts.json()).items;
+  expect(source.receipt_id).toBeTruthy();
   await dialog
     .getByLabel("Receipt IDs", { exact: true })
-    .fill("console-receipt");
+    .fill(source.receipt_id);
   await dialog.getByRole("button", { name: "Freeze preview" }).click();
   await expect(
     dialog.getByText("1 selected · 1 retained · 0 unavailable"),

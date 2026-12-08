@@ -307,7 +307,7 @@ asyncio.run(main())
         stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE,env=env)
     try:
         line=await asyncio.wait_for(process.stdout.readline(),5)
-        assert line==b'HANDLER_STARTED\n',await process.stderr.read()
+        assert line==b'HANDLER_STARTED\n',f"Unexpected worker startup line: {line!r}"
         running=await store.get(actor,job['id'])
         assert running['state']=='running'
     finally:

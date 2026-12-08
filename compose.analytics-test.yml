@@ -4,6 +4,7 @@
 name: news-analytics-test
 services:
   postgres:
+    shm_size: 256m
     image: postgres:16@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
     environment:
       POSTGRES_USER: analytics_test
@@ -46,7 +47,7 @@ services:
       start_period: 15s
     networks: [analytics-test]
 
-  tests:
+  tests: &analytics-test
     build:
       context: ./services/news-analytics
       dockerfile: Dockerfile
@@ -66,6 +67,8 @@ services:
       kafka:
         condition: service_healthy
     networks: [analytics-test]
+
+  analytics-test: *analytics-test
 
 volumes:
   analytics-test-postgres:

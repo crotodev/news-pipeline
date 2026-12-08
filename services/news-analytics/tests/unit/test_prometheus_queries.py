@@ -94,6 +94,9 @@ async def test_storage_freshness_and_clock_belong_to_same_scrape_target():
     assert result.state == "ok"
     assert result.series[0].value is None
     assert result.series[0]._observed_at == old
-    ambiguous = await read([sample("pipeline_collector_process_cpu_seconds", 72),
-        *controls("", old), *controls("", NOW)], "storage_status")
-    assert ambiguous.series[0].value is None
+    cpu = sample("pipeline_collector_process_cpu_seconds", 72, instance="same")
+    fresh, observed = controls("same", NOW)
+    assert (await read([cpu, fresh, observed], "storage_status")).series[0].value == 72
+    for duplicate in (fresh, observed):
+        ambiguous = await read([cpu, fresh, observed, duplicate], "storage_status")
+        assert ambiguous.series[0].value is None

@@ -237,20 +237,28 @@ def authenticate_worker(request,identity):
     return credential
 
 
+def crawl_lease_owner(worker_id: str) -> str:
+    # Preserve existing lease identities. A separate prefix keeps long IDs
+    # disjoint from short IDs that happen to look like a digest.
+    if len(worker_id) <= 122:
+        return 'crawl:' + worker_id
+    return 'crawl:sha256:' + hashlib.sha256(worker_id.encode()).hexdigest()
+
+
 async def current_lease(request,identity,id):
     credential=authenticate_worker(request,identity)
     async with request.app.state.session_factory() as session:
         row=(await session.execute(select(job_table.c.payload).where(job_table.c.id==id,job_table.c.kind==JobKind.CRAWL))).scalar_one_or_none()
     if row is None or row.get('spider') not in credential.spiders:
         raise Problem(409,'crawl_lease_lost','Crawl lease unavailable')
-    return Lease(id,'crawl:'+identity.worker_id,identity.epoch,JobKind.CRAWL,row)
+    return Lease(id,crawl_lease_owner(identity.worker_id),identity.epoch,JobKind.CRAWL,row)
 
 
 @router.post(INTERNAL+'/claim',response_model=ClaimResponse)
 async def claim(spec:WorkerIdentity,request:Request,jobs=Depends(store)):
     credential=authenticate_worker(request,spec)
     require_crawl(request)
-    lease=await jobs.claim('crawl:'+spec.worker_id,kinds=(JobKind.CRAWL,),crawl_spiders=credential.spiders)
+    lease=await jobs.claim(crawl_lease_owner(spec.worker_id),kinds=(JobKind.CRAWL,),crawl_spiders=credential.spiders)
     if lease is None: return {'request_id':request.state.request_id,'item':None}
     handler=jobs.registry.require(JobKind.CRAWL)
     if not await jobs.prepare_dispatch(lease,handler):

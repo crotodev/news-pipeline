@@ -25,6 +25,7 @@ const child = spawn(
   [
     ...args,
     "run",
+    "--build",
     "--no-deps",
     "--rm",
     "--service-ports",

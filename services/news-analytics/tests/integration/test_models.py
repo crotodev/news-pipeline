@@ -47,6 +47,7 @@ async def test_import_catalog_verbatim_labels_hash_linkage_and_immutable_source(
         await register_inventory(s,inventory,source='local_inventory',export_manifest={'artifact_sha256':SHA,'training_run_id':'run-1','training_artifact_sha256':TRAIN,'dataset_id':'DBpedia_14'})
         await s.commit()
     data=(await client.get('/api/v1/models/'+SHA)).json()
+    assert data['observed_at'] > detail['observed_at']
     assert data['item']['labels']==['Company','Artist']
     assert data['item']['training_link_state']=='verified_export'
     assert data['item']['source']=='local_inventory'

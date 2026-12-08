@@ -160,7 +160,7 @@ async def _versions(session, spec, windows):
         rows = filtered_rows(spec.filters, window).subquery('version_rows')
         obj = case((func.jsonb_typeof(rows.c.model_version_ids) == 'object', rows.c.model_version_ids), else_=literal({}, type_=JSONB))
         pairs = func.jsonb_each_text(obj).table_valued('key', 'value')
-        statement = select(pairs.c.value).select_from(rows.join(pairs, true())).where(pairs.c.value.is_not(None)).distinct().order_by(pairs.c.value).limit(101)
+        statement = select(pairs.c.value).select_from(rows.join(pairs, true())).where(rows.c.model_version_ids.is_not(None), pairs.c.value.is_not(None)).distinct().order_by(pairs.c.value).limit(101)
         values = (await session.execute(statement)).scalars().all()
         versions.update(values)
         if len(values) > 100 or len(versions) > 100:

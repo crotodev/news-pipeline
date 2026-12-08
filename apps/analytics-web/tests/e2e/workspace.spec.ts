@@ -115,6 +115,9 @@ test("authenticated saved filters and columns restore across sessions with stale
     .first()
     .click();
   const inspected = (await (await detailResponse).json()).item;
+  const annotation = page.waitForResponse(
+    (r) => r.url().endsWith("/api/v1/annotations") && r.request().method() === "POST",
+  );
   const inspector = page.getByRole("dialog", { name: "Article inspector" });
   await inspector
     .getByLabel("Annotation text", { exact: true })
@@ -122,6 +125,9 @@ test("authenticated saved filters and columns restore across sessions with stale
   await inspector
     .getByRole("button", { name: "Add note", exact: true })
     .click();
+  const savedNote = await annotation;
+  expect(savedNote.ok()).toBeTruthy();
+  expect((await savedNote.json()).item.target_id).toBe(inspected.id);
   await expect(
     inspector.getByText("<img src=x onerror=alert(1)> **plain**", {
       exact: true,

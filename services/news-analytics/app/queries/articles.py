@@ -29,7 +29,9 @@ def article_rows(grain: str, *, body: bool = False):
     if grain == "latest_article":
         base = (
             t.article_latest.join(rev, t.article_latest.c.revision_id == rev.c.id)
-            .join(obs, t.article_latest.c.observation_id == obs.c.event_id)
+            # The non-null foreign key guarantees one observation. An outer join lets
+            # PostgreSQL omit its scan for aggregates that use only revision fields.
+            .outerjoin(obs, t.article_latest.c.observation_id == obs.c.event_id)
             .outerjoin(result, t.article_latest.c.result_id == result.c.id)
         )
         key = t.article_latest.c.url_hash

@@ -10,11 +10,18 @@ router = APIRouter(prefix="/api/v1")
 @router.get("/capabilities")
 async def capabilities(request: Request, principal: Principal = Depends(require_permission("read"))):
     settings = request.app.state.settings
+    optional = {
+        "prometheus": bool(settings.prometheus_url),
+        "oidc_login": settings.auth_mode == "oidc",
+        "exports": bool(settings.artifact_root),
+        "reports": bool(settings.artifact_root),
+        "managed_crawls": bool(settings.crawl_workers),
+    }
     return dict(
         request_id=request.state.request_id,
         auth_mode=settings.auth_mode,
         permissions=list(ROLE_PERMISSIONS[principal.role]),
-        integrations=[],
+        integrations=[name for name, enabled in optional.items() if enabled],
         llm_analysis="retained_article_detail",
         managed_crawls_configured=bool(settings.crawl_workers),
         supported_fields=["from" if field == "from_" else field for field in ArticleFilters.model_fields],
@@ -29,7 +36,7 @@ async def capabilities(request: Request, principal: Principal = Depends(require_
         count_types=["unavailable"],
         provenance="partial",
         watermark_scope="database",
-        unavailable_features=["prometheus", "model_registry", "operational_events", "oidc_login"] + ([] if settings.artifact_root else ["exports", "reports"]) + ([] if settings.crawl_workers else ["managed_crawls"]),
+        unavailable_features=[name for name, enabled in optional.items() if not enabled],
         export_limits={"rows":settings.export_max_rows,"bytes":settings.export_max_bytes,"execution_ms":settings.export_timeout_ms,
                        "queue_wait_seconds":settings.export_queue_timeout_seconds,"retention_days":settings.retention_artifact_days},
     )

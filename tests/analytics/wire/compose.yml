@@ -1,0 +1,43 @@
+# Test-only services. Use only the Task 32 local TLS fixture and its disposable network.
+services:
+  analytics-api:
+    volumes:
+      - ${TASK32_PUBLIC_CA}:/usr/local/lib/python3.11/site-packages/certifi/cacert.pem:ro
+  analytics-web:
+    networks:
+      edge: {}
+  scraper-control:
+    environment:
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+      NO_PROXY: "*"
+  local-provider:
+    image: news-analytics-test-analytics-test
+    command: [python, /fixture/provider.py]
+    environment:
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./tests/analytics/wire/provider.py:/fixture/provider.py:ro
+      - ${TASK32_FIXTURE}/public:/fixture/tls:ro
+      - ${TASK32_FIXTURE}/auth/client_secret:/fixture/client_secret:ro
+    networks:
+      default:
+        aliases: [task32-idp.test]
+      edge: {}
+    ports: ["127.0.0.1:18444:18444"]
+  local-news:
+    image: news-analytics-test-analytics-test
+    command: [python, /fixture/news.py]
+    user: "0:0"
+    volumes:
+      - ./tests/analytics/wire/news.py:/fixture/news.py:ro
+      - ${TASK32_FIXTURE}/public:/fixture/tls:ro
+    networks:
+      default:
+        aliases: [www.cnn.com]
+networks:
+  edge: {}
+  default:
+    internal: true

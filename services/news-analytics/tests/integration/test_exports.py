@@ -192,6 +192,39 @@ async def test_limits_fail_closed(auth_env,tmp_path,limit,monkeypatch):
     assert list(tmp_path.iterdir())==[]
 
 @pytest.mark.asyncio
+async def test_killed_export_worker_recovers_prepared_bytes(auth_env, tmp_path):
+    import asyncio
+    import sys
+    from app.jobs.worker import Worker
+    from app.repositories.articles import ArticleRepository
+
+    _, client, factory, store = await configure(auth_env, tmp_path)
+    async with factory() as session:
+        await ingest(ArticleRepository(session), article())
+        schema = await session.scalar(text("SELECT current_schema()"))
+    queued = await client.post("/api/v1/exports", json=spec(), headers={"Idempotency-Key": "kill-export"})
+    ident = queued.json()["item"]["id"]
+    child = await asyncio.create_subprocess_exec(sys.executable, "tests/integration/export_crash_child.py",
+        schema, str(tmp_path), env={**os.environ, "PYTHONPATH": "."}, stdout=asyncio.subprocess.PIPE)
+    try:
+        stdout, _ = await asyncio.wait_for(child.communicate(), 25)
+    finally:
+        if child.returncode is None:
+            child.kill()
+            await asyncio.wait_for(child.wait(), 5)
+    assert child.returncode == -9
+    artifact = stdout.decode().strip()
+    prepared = (tmp_path / (artifact + ".csv")).read_bytes()
+    assert (await client.get("/api/v1/artifacts/" + artifact + "/download")).status_code == 404
+    await asyncio.sleep(2.1)
+    assert await Worker(store, "replacement").run_once()
+    recovered = (await client.get("/api/v1/jobs/" + ident)).json()["item"]
+    assert recovered["state"] == "succeeded" and recovered["artifact_id"] == artifact
+    download = await client.get("/api/v1/artifacts/" + artifact + "/download")
+    assert download.status_code == 200 and download.content == prepared
+
+
+@pytest.mark.asyncio
 async def test_prepared_crash_recovery_reuses_identical_snapshot(auth_env,tmp_path):
     from app.jobs.worker import Worker,JobContext
     from app.repositories.articles import ArticleRepository

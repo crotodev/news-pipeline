@@ -41,6 +41,19 @@ async def complete(client,lease,**extra):
 
 
 @pytest.mark.asyncio
+async def test_maximum_configured_worker_id_can_claim_and_finish(auth_env):
+    app, client, _, _ = await configured(auth_env)
+    worker_id = 'w' * 128
+    app.state.settings.crawl_workers[worker_id] = app.state.settings.crawl_workers.pop('fixture')
+    assert (await submit(client)).status_code == 200
+    response = await claim(client, worker_id=worker_id)
+    assert response.status_code == 200
+    lease = response.json()['item']
+    assert (await beat(client, lease, worker_id=worker_id)).status_code == 200
+    assert (await complete(client, lease, worker_id=worker_id)).status_code == 200
+
+
+@pytest.mark.asyncio
 async def test_validation_auth_scope_capabilities_and_redacted_audit(auth_env):
     from app.models.access import audit_events
     app,client,factory=auth_env

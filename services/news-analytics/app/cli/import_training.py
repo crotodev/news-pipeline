@@ -9,7 +9,7 @@ import asyncio
 import hashlib
 import json
 from pathlib import Path
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from pydantic import ValidationError
 from app.schemas.models import TrainingManifest, Inventory, ExportManifest, Id
@@ -86,7 +86,7 @@ async def register_inventory(session,document,*,source,export_manifest=None):
         if old and (old['kind']!=entry.model_name or old['artifact_hash'] not in (None,entry.model_version)):
             raise ValueError('Serving identity conflicts with registry')
         # Inventory can add serving evidence, never rewrite inference results or training runs.
-        await session.execute(insert(model_versions).values(id=entry.model_version,kind=entry.model_name,artifact_hash=entry.model_version,labels=labels,dataset=dataset,metadata=metadata).on_conflict_do_update(index_elements=['id'],set_={'artifact_hash':entry.model_version,'metadata':metadata,'labels':labels,'dataset':dataset}))
+        await session.execute(insert(model_versions).values(id=entry.model_version,kind=entry.model_name,artifact_hash=entry.model_version,labels=labels,dataset=dataset,metadata=metadata).on_conflict_do_update(index_elements=['id'],set_={'artifact_hash':entry.model_version,'metadata':metadata,'labels':labels,'dataset':dataset,'updated_at':func.clock_timestamp()}))
 
 
 async def main_async(args):

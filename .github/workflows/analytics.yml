@@ -1,0 +1,28 @@
+name: Analytics integration
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analytics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Validate production Compose configuration
+        run: docker compose -f docker-compose.yml -f compose.analytics.yml config -q
+      - name: Check standalone service fixtures
+        run: |
+          cmp contracts/analytics/v1/identity-vectors.json services/news-streamer/tests/identity-vectors.json
+          cmp contracts/analytics/v1/event.schema.json services/news-scraper/tests/event.schema.json
+      - name: Run analytics against isolated Kafka and PostgreSQL
+        run: docker compose -p news-analytics-test -f compose.analytics-test.yml run --build --rm analytics-test pytest -q
+      - name: Remove this job's test resources
+        if: always()
+        run: docker compose -p news-analytics-test -f compose.analytics-test.yml down --volumes

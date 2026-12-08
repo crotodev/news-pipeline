@@ -56,7 +56,7 @@ async def article_env(auth_env):
 
 @pytest.mark.asyncio
 async def test_list_auth_and_capabilities(auth_env):
-    _, client, factory = auth_env
+    app, client, factory = auth_env
     assert (await client.get("/api/v1/articles")).status_code == 401
     await add_user(factory)
     await login(client)
@@ -64,6 +64,12 @@ async def test_list_auth_and_capabilities(auth_env):
     assert "q" in cap["supported_fields"]
     assert cap["article_grains"] == ["latest_article", "revision", "receipt"]
     assert cap["unavailable_features"]
+    assert {"model_registry", "operational_events"}.isdisjoint(cap["unavailable_features"])
+    assert {"oidc_login", "prometheus"} <= set(cap["unavailable_features"])
+    app.state.settings.prometheus_url = "http://fixture.invalid"
+    configured = (await client.get("/api/v1/capabilities")).json()
+    assert "prometheus" in configured["integrations"]
+    assert "prometheus" not in configured["unavailable_features"]
 
 
 @pytest.mark.asyncio

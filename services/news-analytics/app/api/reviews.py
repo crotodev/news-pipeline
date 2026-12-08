@@ -80,11 +80,11 @@ async def write(
         raise Problem(422, "review_label", "Unsupported sentiment label")
     now = datetime.now(timezone.utc)
     filters = spec.sample.filters
-    window = filters.window(now)
     if filters.from_ is None or filters.to is None:
         raise Problem(
             422, "review_sample", "Review requires the exact resolved sample window"
         )
+    window = filters.window(now)
     await set_query_timeout(session, request.app.state.settings.analytics_timeout_ms)
     rows = filtered_rows(filters, window).subquery("review_sample")
     row = (

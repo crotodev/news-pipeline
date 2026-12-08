@@ -1,7 +1,6 @@
-# Disposable Task 19 browser API using the existing local test image.
+# Disposable workspace browser API built from the current analytics service.
 services:
   tests:
-    image: analytics-test-task17-fix1-tests
     ports: ["127.0.0.1:8000:8000"]
     environment:
       ANALYTICS_TRUSTED_ORIGINS: '["http://127.0.0.1:3000"]'
