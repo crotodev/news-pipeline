@@ -1,6 +1,12 @@
 # Isolated authenticated Task16 browser harness; combine with compose.analytics-test.yml.
 services:
   tests:
+    command: [python, serve_insights_api.py]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
     ports: ["127.0.0.1:8000:8000"]
     environment:
       ANALYTICS_TRUSTED_ORIGINS: '["http://127.0.0.1:3000"]'
