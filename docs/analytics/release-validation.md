@@ -8,7 +8,7 @@ The December 7, 2026 local release exercise used isolated Docker projects and sy
 | --- | --- |
 | Sign in and trace a degraded stage | A real HTTPS provider completed the browser sign-in. The operations browser fixture stopped the model service and inspected correlated stage, run, batch and event evidence. The packaged pipeline recorded an actual partial sink failure. An absent correlation is displayed as unknown. |
 | Explore and save | Real API and PostgreSQL browser suites exercised search, filters, server paging, article body, revisions, partial lineage and reopening a saved view across sessions. |
-| Chart to export | The dashboard browser compared the selected cohort's exact IDs and bounds with the explorer. The reports tests inspected stored selections. The packaged pipeline independently verified a downloaded export against its checksum, article and owner. |
+| Chart to export | In one authenticated PostgreSQL-backed browser session, the Categories table opened the chart's exact cohort and resolved UTC interval in Explore. An all-filtered JSONL export retained that cohort and interval in the same job's persisted manifest. The downloaded row IDs and checksum matched, and a second signed-in principal received 404 for that job, manifest and download. Select the optional Row ID column in Explore when the exported identifiers are needed. |
 | Publish and share | The authenticated dashboard browser published a layout, changed its private draft, checked the first publication from a second user's browser session and cloned it to a distinct dashboard. |
 | Review model evidence | Actual API browser tests selected labeled history and contrasted reviewed-sample accuracy with separate current/baseline drift counts. The model service's semantic tests used existing local artifacts mounted read-only with networking disabled. |
 | Resolve an incident | An actual model transport outage and real Prometheus evaluation produced a no-data episode. Acknowledgement retained the condition and fresh readiness resolved the episode. A scheduled alert was also observed on the packaged pipeline. |
@@ -56,14 +56,43 @@ The first run exhausted PostgreSQL's default 64 MiB shared memory and returned 2
 
 To reproduce, use a migrated, empty `analytics_benchmark_*` database in an isolated Compose project. Run `scripts/analytics_benchmark.py --seed --revisions 1000000 --readers 5 --rounds 6` with the analytics service environment. Omit `--seed` to reuse the same corpus. Select `--profile default-768m` to evaluate the 5-second budget after applying the deployment's actual container limits. The profile selects acceptance thresholds only. The script prints actual body/database/index bytes, request failures and latency percentiles.
 
+## Ingestion capacity
+
+A separate isolated Kafka/PostgreSQL run measured one raw-topic partition and the normal analytics ingester entry point, independently of model inference. The database used the deployment's 768 MiB container cap and 256 MiB shared memory. The broker used the test harness's 512 MiB Java heap. The producer and ingester shared a test container without a memory cap. The run sent 2,200 unique synthetic article records with 4,469,270 payload bytes. It used the same Docker Desktop hardware as the read benchmark.
+
+| Phase | Actual offer rate | Durable at final in-phase sample | Peak sampled offer-to-durable backlog | Time from final offer to observed durable cursor and broker ack |
+| --- | --- | --- | --- | --- |
+| 1,200 records in 120 seconds | 10.000/s | 1,199 at 9.994/s, 32 ms before the last offer | 1 | 0.073 s |
+| 1,000 records in 10 seconds | 99.999/s | 812 at 81.778/s, 71 ms before the last offer | 180 | 2.237 s |
+
+The PostgreSQL next offset, Kafka group acknowledgement and Kafka high watermark all reached 1,200 after sustained traffic and 2,200 after the burst. At each boundary the drill reconciled every delivered offset and payload checksum to its receipt, confirmed one latest article and revision per record, and found zero quarantined records. The burst temporarily exceeded durable processing throughput. The measured catch-up times stayed within the drill's 2-second sustained and 30-second burst limits. This measures a single raw partition on a small database without concurrent readers or production pipelines.
+
+To reproduce from the root on Windows, use a fresh isolated project. The script checks that its Kafka topics and receipt table start empty.
+
+```powershell
+$project = 'analytics-test-ingestion-' + [guid]::NewGuid().ToString('N')
+$benchmark = (Resolve-Path scripts/analytics_ingestion_benchmark.py).Path
+$compose = @('compose', '-p', $project, '-f', 'compose.analytics-test.yml')
+try {
+  docker @compose up -d --wait postgres kafka
+  if ($LASTEXITCODE) { throw 'Ingestion fixture startup failed' }
+  docker update --memory 768m --memory-swap 1536m ($project + '-postgres-1')
+  if ($LASTEXITCODE) { throw 'Ingestion database limit failed' }
+  docker @compose run --build --rm -v "${benchmark}:/tmp/ingestion_benchmark.py:ro" analytics-test python /tmp/ingestion_benchmark.py
+  if ($LASTEXITCODE) { throw 'Ingestion benchmark failed' }
+} finally {
+  docker @compose down --volumes
+}
+```
+
 ## Other service gates and boundaries
 
-The default front-end Playwright suite uses fixture responses. Run the following additional gates from the repository root for PostgreSQL-backed accessibility, a real Kafka replay, and the isolated HTTPS provider/crawler drill. On Windows use PowerShell 7.4+, Python 3.11 with `cryptography`, Docker Compose and the web project's installed Playwright Chromium. The wire fixture requires free loopback ports 18443 and 18444, an unused `analytics-test-task32-wire` project, and a new directory for ephemeral credentials.
+The default front-end Playwright suite uses fixture responses. Run the following additional gates from the repository root for the PostgreSQL-backed chart-to-export and accessibility flows, a real Kafka replay, and the isolated HTTPS provider/crawler drill. Each Insights browser invocation owns its own Compose project. On Windows use PowerShell 7.4+, Python 3.11 with `cryptography`, Docker Compose and the web project's installed Playwright Chromium. The wire fixture requires free loopback ports 18443 and 18444, an unused `analytics-test-task32-wire` project, and a new directory for ephemeral credentials.
 
 ```powershell
 docker compose -p news-analytics-test -f compose.analytics-test.yml build analytics-test
 Push-Location apps/analytics-web
-npx.cmd playwright test --config playwright.insights.config.ts accessibility.spec.ts
+npx.cmd playwright test --config playwright.insights.config.ts cross-filter.spec.ts accessibility.spec.ts
 $env:ANALYTICS_CONSOLE_TEST_IMAGE = 'news-analytics-test-analytics-test'
 node scripts/console-test.mjs --release-replay
 Pop-Location

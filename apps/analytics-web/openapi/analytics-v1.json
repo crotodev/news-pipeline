@@ -3075,7 +3075,8 @@
               "published_at",
               "received_at",
               "sentiment_score",
-              "category_score"
+              "category_score",
+              "id"
             ],
             "title": "Id",
             "type": "string"
@@ -11268,7 +11269,7 @@
             "items": {
               "$ref": "#/components/schemas/ColumnPreference"
             },
-            "maxItems": 7,
+            "maxItems": 8,
             "title": "Column Spec",
             "type": "array"
           },
@@ -11431,7 +11432,7 @@
             "items": {
               "$ref": "#/components/schemas/ColumnPreference"
             },
-            "maxItems": 7,
+            "maxItems": 8,
             "title": "Column Spec",
             "type": "array"
           },

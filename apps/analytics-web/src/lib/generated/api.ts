@@ -2577,7 +2577,7 @@ export interface components {
              * Id
              * @enum {string}
              */
-            id: "title" | "source" | "scraped_at" | "published_at" | "received_at" | "sentiment_score" | "category_score";
+            id: "title" | "source" | "scraped_at" | "published_at" | "received_at" | "sentiment_score" | "category_score" | "id";
             /**
              * Visible
              * @default true

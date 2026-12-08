@@ -1,10 +1,16 @@
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+const project = process.env.ANALYTICS_INSIGHTS_PROJECT;
+if (!/^analytics-test-insights-[a-f0-9]{32}$/.test(project ?? "")) {
+  throw new Error(
+    "Start the Insights API through the Playwright Insights config",
+  );
+}
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const args = [
   "compose",
   "-p",
-  "analytics-test-task16-browser",
+  project,
   "-f",
   "compose.analytics-test.yml",
   "-f",
@@ -17,9 +23,8 @@ function run(extra) {
     windowsHide: true,
   });
   if (result.status !== 0)
-    throw new Error(`Task16 isolated setup failed (${result.status})`);
+    throw new Error(`Insights isolated setup failed (${result.status})`);
 }
-run(["down", "--volumes", "--remove-orphans"]);
 run(["up", "-d", "--wait", "postgres"]);
 const child = spawn(
   "docker",

@@ -1,11 +1,12 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
 import type { AnalyticsResponse, AnalyticsPoint } from "../../src/lib/api";
 import { articleParams } from "../../src/lib/api";
 const search = "?range=24h&timezone=America%2FNew_York&compare=previous";
-async function signIn(page: Page) {
+async function signIn(page: Page, email = "exporter@example.test") {
   await page.goto("/dashboards" + search);
-  await page.getByLabel("Email").fill("analyst@example.test");
+  await page.getByLabel("Email").fill(email);
   await page
     .getByLabel("Password", { exact: true })
     .fill("local-insights-test-password");
@@ -53,9 +54,97 @@ async function openAndCompare(
   await expect(
     page.getByRole("table", { name: "Articles", exact: true }),
   ).toBeVisible();
+  return ids;
 }
-test("authenticated PostgreSQL chart and keyboard cohorts equal explorer rows; themes, narrow layout and image export", async ({
+
+async function exportCohort(page: Page, point: AnalyticsPoint, ids: string[]) {
+  expect(ids.length).toBeGreaterThan(0);
+  expect(point.drilldown?.cohort?.length).toBeGreaterThan(0);
+  await page.getByText("Columns", { exact: true }).click();
+  const rowId = page.getByLabel("Show Row ID", { exact: true });
+  await expect(rowId).not.toBeChecked();
+  await rowId.check();
+  await page.getByText("Columns", { exact: true }).click();
+
+  await page.getByRole("button", { name: "Export rows", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Export rows" });
+  await expect(dialog.getByLabel("Rows to export")).toHaveValue("filtered");
+  await dialog.getByLabel("File format").selectOption("jsonl");
+  await dialog.getByLabel("I confirm this bounded asynchronous export").check();
+  const [submission] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/v1/exports") &&
+        response.request().method() === "POST",
+    ),
+    dialog.getByRole("button", { name: "Create export" }).click(),
+  ]);
+  expect(submission.ok(), await submission.text()).toBeTruthy();
+  const jobId = (await submission.json()).item.id;
+  const downloadLink = dialog.getByRole("link", {
+    name: "Download export",
+    exact: true,
+  });
+  await expect(downloadLink).toBeVisible({ timeout: 20_000 });
+  const jobPath = "/api/v1/jobs/" + jobId;
+  const jobResponse = await page.request.get(jobPath);
+  expect(jobResponse.ok()).toBeTruthy();
+  const job = (await jobResponse.json()).item;
+  expect(job).toMatchObject({ id: jobId, state: "succeeded" });
+  expect(job.artifact_id).toBeTruthy();
+
+  const artifactPath = "/api/v1/artifacts/" + job.artifact_id;
+  const downloadPath = artifactPath + "/download";
+  await expect(
+    dialog.getByRole("link", { name: "View manifest" }),
+  ).toHaveAttribute("href", artifactPath);
+  await expect(downloadLink).toHaveAttribute("href", downloadPath);
+  const manifestResponse = await page.request.get(artifactPath);
+  expect(manifestResponse.ok()).toBeTruthy();
+  const manifest = (await manifestResponse.json()).item;
+  expect(manifest).toMatchObject({ id: job.artifact_id, job_id: jobId });
+  const { metadata } = manifest;
+  const drilldown = point.drilldown!;
+  expect(metadata).toMatchObject({
+    scope: "filtered",
+    selected_row_ids: [],
+    format: "jsonl",
+    row_count: ids.length,
+    filters: { cohort: drilldown.cohort, time_basis: drilldown.time_basis },
+  });
+  expect(metadata.columns).toContain("id");
+  for (const field of ["from", "to"] as const) {
+    expect(Date.parse(metadata.filters[field])).toBe(
+      Date.parse(drilldown[field]!),
+    );
+    expect(Date.parse(metadata.coverage.window[field])).toBe(
+      Date.parse(drilldown[field]!),
+    );
+  }
+
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    downloadLink.click(),
+  ]);
+  expect(new URL(download.url()).pathname).toBe(downloadPath);
+  const bytes = await readFile((await download.path())!);
+  expect(bytes.length).toBe(manifest.byte_count);
+  expect(createHash("sha256").update(bytes).digest("hex")).toBe(
+    manifest.checksum,
+  );
+  const downloadedIds = bytes
+    .toString("utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line).id)
+    .sort();
+  expect(downloadedIds).toEqual(ids);
+  return { jobPath, artifactPath, downloadPath, manifest, downloadedIds };
+}
+
+test("authenticated PostgreSQL chart and keyboard cohorts equal explorer rows and an owned filtered export; themes, layout and image export", async ({
   page,
+  browser,
 }, info) => {
   test.setTimeout(120000);
   const errors: string[] = [];
@@ -85,7 +174,37 @@ test("authenticated PostgreSQL chart and keyboard cohorts equal explorer rows; t
     name: "Open articles: politics, current",
   });
   await categoryButton.focus();
-  await openAndCompare(page, category, () => page.keyboard.press("Enter"));
+  const ids = await openAndCompare(page, category, () =>
+    page.keyboard.press("Enter"),
+  );
+  const { jobPath, artifactPath, downloadPath, manifest, downloadedIds } =
+    await exportCohort(page, category, ids);
+  const outsider = await browser.newContext({
+    baseURL: "http://127.0.0.1:3000",
+  });
+  try {
+    const second = await outsider.newPage();
+    await signIn(second, "analyst@example.test");
+    const identity = await second.request.get("/api/v1/me");
+    expect(identity.ok()).toBeTruthy();
+    expect((await identity.json()).user.email).toBe("analyst@example.test");
+    for (const path of [jobPath, artifactPath, downloadPath]) {
+      expect((await second.request.get(path)).status()).toBe(404);
+    }
+  } finally {
+    await outsider.close();
+  }
+  await info.attach(
+    "Verified filtered cohort manifest and downloaded row IDs",
+    {
+      body: JSON.stringify(
+        { manifest, downloadedIds, otherPrincipalStatus: 404 },
+        null,
+        2,
+      ),
+      contentType: "application/json",
+    },
+  );
   await page.goto("/dashboards" + search);
   await expect(
     page.getByRole("table", { name: "Article volume data" }),

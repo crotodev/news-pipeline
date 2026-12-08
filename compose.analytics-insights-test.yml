@@ -5,6 +5,7 @@ services:
     environment:
       ANALYTICS_TRUSTED_ORIGINS: '["http://127.0.0.1:3000"]'
       ANALYTICS_LOGIN_RATE_LIMIT: "100"
+      ANALYTICS_ARTIFACT_ROOT: /var/lib/analytics/artifacts
     volumes:
       - ./services/news-analytics/app:/workspace/services/news-analytics/app:ro
       - ./apps/analytics-web/tests/e2e/serve_insights_api.py:/workspace/services/news-analytics/serve_insights_api.py:ro

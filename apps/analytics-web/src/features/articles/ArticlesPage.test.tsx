@@ -57,6 +57,24 @@ describe("article explorer", () => {
     );
     expect(await screen.findByText(/Total count unavailable/)).toBeVisible();
   });
+  it("exports the optional row ID only after it is shown", async () => {
+    const user = userEvent.setup();
+    mountExplorer(page, { permissions: ["read", "analyze"] });
+    await screen.findByRole("button", { name: "Climate policy" });
+    expect(screen.queryByRole("columnheader", { name: "Row ID" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Export rows" }));
+    expect(screen.getByRole("dialog")).not.toHaveTextContent(/\bid\b/);
+    await user.click(screen.getByRole("button", { name: "Close export" }));
+    await user.click(screen.getByText("Columns"));
+    const identity = screen.getByLabelText("Show Row ID");
+    expect(identity).not.toBeChecked();
+    await user.click(identity);
+    expect(screen.getByRole("columnheader", { name: "Row ID" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Sort Row ID" })).toBeNull();
+    await user.click(screen.getByText("Columns"));
+    await user.click(screen.getByRole("button", { name: "Export rows" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent(/Columns: .*\bid\./);
+  });
   it("refreshes a changed dataset without discarding filters", async () => {
     const user = userEvent.setup();
     mountExplorer({ ...page, refresh_required: true });

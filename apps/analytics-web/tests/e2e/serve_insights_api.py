@@ -1,6 +1,8 @@
 """Deterministic local rows through the real repository, auth API and PostgreSQL."""
 import asyncio
 import json
+import subprocess
+import sys
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from alembic import command
@@ -20,7 +22,13 @@ async def seed():
     assert '@postgres:5432/analytics_test' in settings.database_url.get_secret_value()
     engine = create_engine(settings)
     async with async_sessionmaker(engine, expire_on_commit=False)() as session:
-        await session.execute(users.insert().values(id='insights-reader', subject='local:insights-reader', email='analyst@example.test', password_hash=hash_password('local-insights-test-password'), role='viewer', disabled=False))
+        digest = hash_password('local-insights-test-password')
+        await session.execute(users.insert(), [
+            dict(id='insights-reader', subject='local:insights-reader',
+                 email='analyst@example.test', password_hash=digest, role='viewer', disabled=False),
+            dict(id='insights-exporter', subject='local:insights-exporter',
+                 email='exporter@example.test', password_hash=digest, role='analyst', disabled=False),
+        ])
         await session.commit()
         repo = ArticleRepository(session)
         base = json.loads(Path('/workspace/contracts/analytics/v1/enriched-valid.json').read_text())
@@ -32,6 +40,9 @@ async def seed():
             value.pop('_pipeline', None)
             value.pop('url_hash', None)
             value.update(url=f'https://example.test/insights/{index}', fingerprint=f'insights-{index}', title=f'Climate policy {index:02}', text='Local fixture body.', source=source, scraped_at=at.isoformat(), published_at=at.isoformat(), category_label=None if index % 5 == 0 else 'politics' if index % 2 else 'science', sentiment_score=[0,.5,1,None,.8][index % 5], sentiment_inferred_at=(at+timedelta(seconds=2)).isoformat(), category_inferred_at=(at+timedelta(seconds=2)).isoformat())
+            if index == len(sources):
+                # The prior window has a row with the same category as the exported point.
+                value['category_label'] = 'politics'
             await repo.ingest(json.dumps(value).encode(), Transport('insights-browser', 'enriched', 0, index), received_at=at, origin='enriched')
         # Explicit version provenance makes missing versus known model cohorts inspectable.
         rows = (await session.execute(select(inference_results.c.id, inference_results.c.sentiment_score))).all()
@@ -44,4 +55,9 @@ if __name__ == '__main__':
     command.upgrade(Config('alembic.ini'), 'head')
     asyncio.run(seed())
     import uvicorn
-    uvicorn.run('app.main:create_app', factory=True, host='0.0.0.0', port=8000)
+    worker = subprocess.Popen([sys.executable, '-m', 'app.jobs.main', 'worker'])
+    try:
+        uvicorn.run('app.main:create_app', factory=True, host='0.0.0.0', port=8000)
+    finally:
+        worker.terminate()
+        worker.wait(timeout=10)

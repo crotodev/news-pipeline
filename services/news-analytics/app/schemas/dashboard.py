@@ -13,7 +13,7 @@ class SavedArticleFilters(ArticleFilters):
     sort: Literal['scraped_at','-scraped_at','published_at','-published_at','received_at','-received_at','title','-title','source','-source','sentiment_score','-sentiment_score','category_score','-category_score'] = '-scraped_at'
     limit: int = Field(default=50, ge=1, le=200)
 
-ColumnId = Literal['title','source','scraped_at','published_at','received_at','sentiment_score','category_score']
+ColumnId = Literal['title','source','scraped_at','published_at','received_at','sentiment_score','category_score','id']
 class ColumnPreference(StrictModel):
     id: ColumnId
     visible: bool = True
@@ -23,7 +23,7 @@ class ViewWrite(StrictModel):
     title: str = Field(min_length=1,max_length=120)
     visibility: Literal['private','shared'] = 'private'
     filter_spec: SavedArticleFilters = Field(default_factory=SavedArticleFilters)
-    column_spec: list[ColumnPreference] = Field(default_factory=list,max_length=7)
+    column_spec: list[ColumnPreference] = Field(default_factory=list,max_length=8)
     @field_validator('title')
     @classmethod
     def title_text(cls,value):

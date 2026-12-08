@@ -238,28 +238,34 @@ export function ArticleTable({
                   className={pin && col.id === "title" ? "pinned-title" : ""}
                   style={{ width: col.getSize() }}
                   aria-sort={
-                    sorting[0].id === col.id
-                      ? sorting[0].desc
-                        ? "descending"
-                        : "ascending"
-                      : "none"
+                    col.getCanSort()
+                      ? sorting[0].id === col.id
+                        ? sorting[0].desc
+                          ? "descending"
+                          : "ascending"
+                        : "none"
+                      : undefined
                   }
                 >
-                  <button
-                    aria-label={"Sort " + columnLabels[col.id]}
-                    onClick={() =>
-                      onSort(sort === col.id ? "-" + col.id : col.id)
-                    }
-                  >
-                    {columnLabels[col.id]}{" "}
-                    <span aria-hidden="true">
-                      {sorting[0].id === col.id
-                        ? sorting[0].desc
-                          ? "↓"
-                          : "↑"
-                        : "↕"}
-                    </span>
-                  </button>
+                  {col.getCanSort() ? (
+                    <button
+                      aria-label={"Sort " + columnLabels[col.id]}
+                      onClick={() =>
+                        onSort(sort === col.id ? "-" + col.id : col.id)
+                      }
+                    >
+                      {columnLabels[col.id]}{" "}
+                      <span aria-hidden="true">
+                        {sorting[0].id === col.id
+                          ? sorting[0].desc
+                            ? "↓"
+                            : "↑"
+                          : "↕"}
+                      </span>
+                    </button>
+                  ) : (
+                    columnLabels[col.id]
+                  )}
                 </th>
               ))}
             </tr>

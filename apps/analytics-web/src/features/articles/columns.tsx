@@ -10,11 +10,12 @@ export const columnLabels: Record<string, string> = {
   received_at: "Received",
   sentiment_score: "Sentiment",
   category_score: "Category",
+  id: "Row ID",
 };
 export function defaultColumnPreferences(): import("../workspace/workspaceApi").ColumnPreference[] {
   return Object.keys(columnLabels).map((id) => ({
     id: id as import("../workspace/workspaceApi").ColumnPreference["id"],
-    visible: !["published_at", "received_at"].includes(id),
+    visible: !["published_at", "received_at", "id"].includes(id),
     width: id === "title" ? 360 : 170,
   }));
 }
@@ -25,6 +26,7 @@ export function articleColumns(
   return Object.entries(columnLabels).map(([id, label]) => ({
     id,
     accessorKey: id,
+    enableSorting: id !== "id",
     header: label,
     size: id === "title" ? 360 : 170,
     minSize: 110,

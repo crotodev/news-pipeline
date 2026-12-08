@@ -71,6 +71,7 @@ export function mountExplorer(
     error?: number;
     search?: string;
     shell?: boolean;
+    permissions?: string[];
     list?: (params: URLSearchParams) => ArticleList;
   } = {},
 ) {
@@ -86,7 +87,7 @@ export function mountExplorer(
           request_id: "r",
           csrf_token: "csrf",
           user: { id: "u", email: "a@example.test", role: "admin" },
-          permissions: ["read"],
+          permissions: overrides.permissions ?? ["read"],
           timezone: "UTC",
         }
       : /\/(lineage|revisions)\?/.test(path)
