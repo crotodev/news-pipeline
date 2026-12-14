@@ -95,8 +95,8 @@ export function ExportDialog({
           <h2 id="export-title">Export rows</h2>
           <p>
             One consistent snapshot when execution starts. UTC filter bounds are
-            fixed when accepted. Artifacts expire after the configured retention
-            period.
+            fixed when accepted. Downloads expire after the configured TTL; byte
+            retention follows administrator policy.
           </p>
           <label>
             Rows to export
@@ -116,6 +116,18 @@ export function ExportDialog({
             Columns: {columns.join(", ")}. Grain:{" "}
             {filters.grain ?? "latest_article"}.
           </p>
+          <p>
+            Window: {filters.from || "relative start resolved on acceptance"} →{" "}
+            {filters.to || "acceptance time"}. Sources:{" "}
+            {filters.sources?.join(", ") || "all"}. Model versions:{" "}
+            {filters.model_version_ids?.join(", ") ||
+              "all / unknown where absent"}
+            .
+          </p>
+          <details>
+            <summary>Full export filters</summary>
+            <pre>{JSON.stringify(filters, null, 2)}</pre>
+          </details>
           <label>
             File format
             <select

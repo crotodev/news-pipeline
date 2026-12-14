@@ -24,7 +24,14 @@ def crawl_values(values):
 def event_view(row):
     # Raw payload/error_preview can contain body text, credentials or exception messages.
     # Routine views search and display structured metadata only.
-    return {k:row[k] for k in ("event_id","kind","service","severity","observed_at","run_id","checkpoint_generation","batch_id")} | {"message_preview":row["kind"].replace("."," · ")[:240]}
+    return {k:row[k] for k in ("event_id","kind","service","severity","observed_at","run_id","checkpoint_generation","batch_id","article_event_id")} | {"message_preview":structured_preview(row)}
+
+
+def structured_preview(row):
+    payload=row['payload']
+    safe={k:v for k,v in payload.items() if k in {'sink','status','outcome','reason_code','rows','input_rows','output_rows'}
+          and (type(v) in (int,float) or isinstance(v,str) and v in {'kafka','parquet','completed','failed','cancelled','running','timeout','unknown'})}
+    return (row['kind'].replace('.', ' · ') + (' · '+', '.join(f'{k}={v}' for k,v in safe.items()) if safe else ' · No safe structured detail'))[:240]
 
 async def bounded(session, settings):
     await session.execute(text("SELECT set_config('statement_timeout', :timeout, true)"), {"timeout":str(settings.article_timeout_ms)})
@@ -73,7 +80,11 @@ async def events(session, filters, codec, *, failures=False):
         query="%"+filters.q.replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%"
         clauses.append(or_(*(column.ilike(query,escape="\\") for column in (c.kind,c.service,c.event_id,c.run_id))))
     rows,token,_,_=await page_rows(session,t.pipeline_events,c.observed_at,c.event_id,filters,codec,"failures" if failures else "events",predicates=clauses)
-    return [event_view(row) for row in rows],token
+    from app.models.articles import article_observations
+    refs={row['article_event_id'] for row in rows if row['article_event_id']}
+    revisions=dict((await session.execute(select(article_observations.c.event_id,article_observations.c.revision_id)
+        .where(article_observations.c.event_id.in_(refs)))).all()) if refs else {}
+    return [{**event_view(row),'article_revision_id':revisions.get(row['article_event_id'])} for row in rows],token
 
 SAFE_ERROR_CODES={"TimeoutError","ConnectionError","OSError","PermissionError","RuntimeError","KafkaException","KafkaError","Py4JJavaError"}
 

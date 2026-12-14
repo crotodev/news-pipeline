@@ -87,7 +87,7 @@ function savedTheme(): Theme {
   return "system";
 }
 export function AppShell() {
-  const { identity, api, signedOut } = useSession(),
+  const { identity, api, signedOut, reload } = useSession(),
     location = useLocation();
   const [params, setParams] = useSearchParams(),
     [theme, setTheme] = useState<Theme>(savedTheme),
@@ -95,18 +95,28 @@ export function AppShell() {
     [logoutError, setLogoutError] = useState("");
   const [themeError, setThemeError] = useState("");
   useEffect(() => {
-    if (identity?.theme && ["system", "dark", "light"].includes(identity.theme)) {
+    if (
+      identity?.theme &&
+      ["system", "dark", "light"].includes(identity.theme)
+    ) {
       setTheme(identity.theme as Theme);
     }
-    document.documentElement.dataset.density = identity?.density || "comfortable";
+    document.documentElement.dataset.density =
+      identity?.density || "comfortable";
   }, [identity]);
   async function changeTheme(value: Theme) {
     setTheme(value);
     setThemeError("");
     try {
-      await api.request("/settings/preferences/theme", { method: "PATCH", body: JSON.stringify({ theme: value }) });
+      await api.request("/settings/preferences/theme", {
+        method: "PATCH",
+        body: JSON.stringify({ theme: value }),
+      });
+      await reload(true);
     } catch {
-      setThemeError("Theme changed locally. Your account preference could not be saved.");
+      setThemeError(
+        "Theme changed locally. Your account preference could not be saved.",
+      );
     }
   }
   const previousPath = useRef(location.pathname);

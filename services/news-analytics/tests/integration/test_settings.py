@@ -92,8 +92,26 @@ async def test_worker_stops_between_committed_chunks_and_scheduler_skips(auth_en
     worker = app.state.settings.model_copy(deep=True)
     handlers = registry(worker, factory, factory, None)
     store = JobStore(factory, handlers)
-    actor = Principal("operator", "operator@example.test", "operator")
-    await store.enqueue(actor, JobKind.RETENTION, {}, idempotency_key="chunk-change", request_id="test")
+    assert await enqueue_due(factory, handlers, worker) == 1
+    assert await enqueue_due(factory, handlers, worker) == 1
+    from app.jobs.store import jobs, retention_schedule_id
+    from app.jobs.schedules import schedules, tick
+    marker = retention_schedule_id('operator')
+    async with factory() as session:
+        assert await session.scalar(select(func.count()).select_from(jobs)) == 1
+        row = (await session.execute(select(schedules).where(schedules.c.id == marker))).mappings().one()
+        assert row['paused'] and row['next_run_at'] is None
+    assert await tick(factory, handlers) == 0
+    identity = await login(client, email='operator@example.test')
+    client.headers['X-CSRF-Token'] = identity.json()['csrf_token']
+    for path in ('/api/v1/schedules', '/api/v1/operations/crawls/schedules'):
+        listed = await client.get(path)
+        assert listed.status_code == 200, listed.text
+        assert not listed.json()['items']
+        denied = await client.patch(path+'/'+marker, json={'paused':False})
+        assert denied.status_code == 404, denied.text
+    identity = await login(client, email='admin@example.test')
+    client.headers['X-CSRF-Token'] = identity.json()['csrf_token']
     async with factory() as session, session.begin():
         for i in range(3):
             await session.execute(ingest_receipts.insert().values(id=f"r{i}", cluster_generation="fixture",

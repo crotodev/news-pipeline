@@ -15,7 +15,7 @@ type Session = {
   loading: boolean;
   expired: boolean;
   error: string | null;
-  reload: () => Promise<boolean>;
+  reload: (background?: boolean) => Promise<boolean>;
   signIn: (body: LoginBody) => Promise<void>;
   signedOut: () => void;
 };
@@ -64,12 +64,12 @@ export function AppProviders({
     clear();
     setLoading(false);
   };
-  async function reload() {
+  async function reload(background = false) {
     identityRequest.current?.abort();
     const abort = new AbortController();
     identityRequest.current = abort;
     const current = ++generation.current;
-    setLoading(true);
+    if (!background) setLoading(true);
     setError(null);
     try {
       const me = await api.me(abort.signal);

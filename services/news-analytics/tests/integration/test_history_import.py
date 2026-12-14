@@ -390,3 +390,69 @@ async def test_expiry_during_projection_rolls_back_chunk_and_reclaims(auth_env, 
         assert await session.scalar(select(import_manifests.c.row_cursor)) == 1
         assert (await session.execute(select(ingest_receipts.c.id))).scalars().all() == projections
         assert await session.scalar(select(jobs.c.state).where(jobs.c.id == job_id)) == 'succeeded'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('between_chunks',[False,True])
+async def test_revoked_import_owner_cannot_mutate_or_retry(auth_env,tmp_path,between_chunks,monkeypatch):
+    from app.jobs.worker import Worker,JobContext
+    from app.models.access import users
+    from app.models.articles import ingest_receipts
+    from app.auth.permissions import Principal
+    from app.api.problems import Problem
+    from sqlalchemy import update
+    env=await configured(auth_env,tmp_path,[article(),{**article(),'text':'next','fingerprint':'next'}],kind='raw')
+    store,ident=await queued(env)
+    async def revoke():
+        async with env[2]() as session,session.begin():
+            await session.execute(update(users).where(users.c.id=='owner').values(role='viewer'))
+    if between_chunks:
+        original=JobContext.checkpoint
+        calls=0
+        async def checkpoint(self):
+            nonlocal calls
+            calls+=1
+            if calls==3:await revoke()
+            return await original(self)
+        monkeypatch.setattr(JobContext,'checkpoint',checkpoint)
+    else:await revoke()
+    await Worker(store,'revocation').run_once()
+    async with env[2]() as session:
+        assert await session.scalar(select(func.count()).select_from(ingest_receipts))==int(between_chunks)
+    with pytest.raises(Problem) as failure:
+        await store.retry(Principal('owner','owner@example.test','operator'),ident,request_id='retry')
+    assert failure.value.status==403
+
+
+@pytest.mark.asyncio
+async def test_import_sequential_traversal_and_mutation_fence(auth_env,tmp_path,monkeypatch):
+    from app.jobs.imports import ArchiveReader
+    from app.jobs.worker import Worker
+    rows=[{**article(),'fingerprint':str(i),'text':str(i)} for i in range(12)]
+    env=await configured(auth_env,tmp_path,rows,kind='raw')
+    store,_=await queued(env)
+    opened=0
+    original=ArchiveReader.open
+    def opened_once(self,*args):
+        nonlocal opened
+        opened+=1
+        return original(self,*args)
+    monkeypatch.setattr(ArchiveReader,'open',opened_once)
+    await Worker(store,'sequential').run_once()
+    assert opened==1
+
+
+@pytest.mark.asyncio
+async def test_sequential_reader_rejects_same_length_mutation_between_chunks(auth_env,tmp_path):
+    import os
+    from app.jobs.imports import ArchiveReader,inspect_archive
+    env=await configured(auth_env,tmp_path,[article(),article()],kind='raw')
+    settings=env[0].state.settings;entry=settings.import_catalog['legacy']
+    archive=inspect_archive(settings,entry)
+    reader=ArchiveReader(settings,entry,archive)
+    try:
+        assert len(reader.read(0,1))==1
+        path=tmp_path/'legacy.parquet';stat=path.stat();data=bytearray(path.read_bytes());data[10]^=1
+        path.write_bytes(data);os.utime(path,ns=(stat.st_atime_ns,stat.st_mtime_ns))
+        with pytest.raises(ValueError,match='archive_content_changed'):reader.read(1,1)
+    finally:reader.close()

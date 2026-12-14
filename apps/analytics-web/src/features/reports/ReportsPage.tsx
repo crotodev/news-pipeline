@@ -414,7 +414,13 @@ export function ReportsPage() {
                           data={data}
                           onSelect={onSelect}
                           presentation={
-                            widget.config?.chart === "line" ? "line" : "bar"
+                            widget.config?.chart === "line"
+                              ? "line"
+                              : widget.config?.chart === "stacked_bar"
+                                ? "stacked_bar"
+                                : widget.config?.chart === "time_heatmap"
+                                  ? "time_heatmap"
+                                  : "bar"
                           }
                           showTable
                         />

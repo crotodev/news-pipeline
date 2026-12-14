@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useSession } from "../../app/providers";
 import {
@@ -18,7 +19,11 @@ import "../operations/console.css";
 function Preferences() {
   const query = useRead<S["Preferences"]>("/settings/preferences"),
     action = useWrite(),
-    { reload } = useSession();
+    { reload, identity } = useSession();
+  const [theme, setTheme] = useState("system");
+  useEffect(() => {
+    setTheme(identity?.theme || query.data?.theme || "system");
+  }, [identity?.theme, query.data?.theme]);
   return (
     <Panel title="Display preferences">
       <RequestState query={query} />
@@ -48,7 +53,11 @@ function Preferences() {
           </label>
           <label>
             Preferred theme
-            <select name="theme" defaultValue={query.data.theme}>
+            <select
+              name="theme"
+              value={theme}
+              onChange={(event) => setTheme(event.target.value)}
+            >
               {["system", "light", "dark"].map((v) => (
                 <option key={v}>{v}</option>
               ))}

@@ -291,3 +291,25 @@ async def test_tick_propagates_database_errors_and_rolls_back_only_current_sched
         assert not (await session.execute(text('SELECT id FROM schedules WHERE paused'))).all()
     assert await scheduler.tick(factory, jobs.registry, now=now) == 2
     assert await scheduler.tick(factory, jobs.registry, now=now) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.getenv('ANALYTICS_INTEGRATION')!='1',reason='isolated PostgreSQL')
+async def test_packaged_tick_queues_due_report_without_optional_monitoring(auth_env,tmp_path,monkeypatch):
+    from app.jobs import main as maintenance
+    from app.queries.prometheus import read_metrics
+    from types import SimpleNamespace
+    app,client,factory,store=await configure(auth_env,tmp_path)
+    report=await client.post('/api/v1/reports',json={'title':'Monitoring-independent','document':DOCUMENT})
+    assert report.status_code==200
+    schedule=await client.post('/api/v1/schedules',json={'report_id':report.json()['item']['id'],'timezone':'UTC','hour':0,'minute':0})
+    assert schedule.status_code==200
+    async with factory() as session,session.begin():
+        await session.execute(text("UPDATE schedules SET next_run_at=date_trunc('day',clock_timestamp())-interval '1 day'"))
+    monkeypatch.setattr(maintenance,'Settings',lambda:app.state.settings)
+    monkeypatch.setattr(maintenance,'create_engine',lambda settings:factory.kw['bind'])
+    await maintenance.run(SimpleNamespace(command='tick'))
+    async with factory() as session:
+        assert await session.scalar(text("SELECT count(*) FROM jobs WHERE type='report' AND state='queued'"))==1
+    observation=await read_metrics(None,'model_serving')
+    assert observation.state=='unavailable' and not observation.series

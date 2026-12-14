@@ -18,6 +18,7 @@ export function Annotations({ target }: { target: AnnotationTarget }) {
     [editing, setEditing] = useState<AnnotationItem | null>(null),
     [error, setError] = useState(""),
     [conflict, setConflict] = useState(false),
+    [deleteConflict, setDeleteConflict] = useState<AnnotationItem | null>(null),
     [busy, setBusy] = useState(false),
     [pages, setPages] = useState<(string | null)[]>([null]);
   const cursor = pages[pages.length - 1];
@@ -49,6 +50,8 @@ export function Annotations({ target }: { target: AnnotationTarget }) {
       await cache.invalidateQueries({ queryKey: ["workspace-annotations"] });
     } catch (e) {
       setError((e as Error).message);
+      if (e instanceof ApiProblem && e.problem.status === 409)
+        setDeleteConflict(item);
     } finally {
       setBusy(false);
     }
@@ -198,6 +201,22 @@ export function Annotations({ target }: { target: AnnotationTarget }) {
       {error && (
         <div role="alert" className="workspace-conflict">
           {error}
+          {deleteConflict && (
+            <button
+              onClick={async () => {
+                try {
+                  await workspace.annotation(deleteConflict.id);
+                  await query.refetch();
+                  setDeleteConflict(null);
+                  setError("");
+                } catch (e) {
+                  setError((e as Error).message);
+                }
+              }}
+            >
+              Reload latest note before deleting again
+            </button>
+          )}
           {conflict && (
             <button onClick={() => void reload()}>Reload note</button>
           )}

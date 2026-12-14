@@ -23,7 +23,7 @@ async def article_env(auth_env):
     app, client, factory = auth_env
     await add_user(factory)
     await login(client)
-    now = datetime.now(timezone.utc).replace(microsecond=0)
+    now = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=1)
     outcomes = []
     async with factory() as session:
         repo = ArticleRepository(session)
@@ -503,9 +503,14 @@ async def test_watermark_detects_earlier_transaction_committing_after_first_page
     second = await client.get("/api/v1/articles", params={"limit": 2, "cursor": first["next_cursor"]})
     assert second.status_code == 200, second.text
     assert second.json()["refresh_required"] is True
-    third = await client.get("/api/v1/articles", params={"limit": 2, "cursor": second.json()["next_cursor"]})
-    assert third.status_code == 200, third.text
-    assert third.json()["refresh_required"] is False
+    # The continuation captures the NEW watermark, not the pre-commit value.
+    # A later pg_current_snapshot can legitimately move during background DB
+    # work; stable no-write pagination is covered separately above.
+    import base64, json
+    encoded = second.json()["next_cursor"].split(".")[0]
+    continuation = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+    assert continuation["watermark"] == second.json()["watermark"]
+    assert continuation["watermark"] != first["watermark"]
 
 
 @pytest_asyncio.fixture

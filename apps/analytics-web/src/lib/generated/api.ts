@@ -824,6 +824,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/crawls/interrupted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Interrupted Crawls */
+        get: operations["interrupted_crawls_api_v1_operations_crawls_interrupted_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/crawls/schedules": {
         parameters: {
             query?: never;
@@ -857,6 +874,23 @@ export interface paths {
         head?: never;
         /** Pause Schedule */
         patch: operations["pause_schedule_api_v1_operations_crawls_schedules__id__patch"];
+        trace?: never;
+    };
+    "/api/v1/operations/crawls/{id}/resolve-interrupted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve Interrupted */
+        post: operations["resolve_interrupted_api_v1_operations_crawls__id__resolve_interrupted_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/operations/imports": {
@@ -1359,6 +1393,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Source Directory */
+        get: operations["source_directory_api_v1_sources_directory_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/storage": {
         parameters: {
             query?: never;
@@ -1545,6 +1596,15 @@ export interface components {
              * @enum {string}
              */
             role: "viewer" | "analyst" | "operator" | "admin";
+        };
+        /** ActiveIncident */
+        ActiveIncident: {
+            /** Cause */
+            cause: string;
+            /** Id */
+            id: string;
+            /** State */
+            state: string;
         };
         /** AlertCatalog */
         AlertCatalog: {
@@ -1905,7 +1965,7 @@ export interface components {
              * Metric
              * @enum {string}
              */
-            metric: "count" | "error_proportion" | "sentiment_proportion" | "category_proportion" | "field_completeness" | "latency_distribution" | "confidence_histogram" | "lexical_terms";
+            metric: "count" | "error_proportion" | "sentiment_proportion" | "category_proportion" | "field_completeness" | "latency_distribution" | "publication_delay" | "confidence_histogram" | "lexical_terms";
             /** Operator */
             operator?: ("count" | "proportion" | "distribution" | "histogram" | "frequency") | null;
             /**
@@ -2744,7 +2804,7 @@ export interface components {
             max_runtime_seconds: number;
             /**
              * Recovery Policy
-             * @default Interrupted work blocks its source until an operator acknowledges side effects and retries.
+             * @default Interrupted work blocks its source until its owner retries or an administrator resolves externally verified shutdown.
              */
             recovery_policy: string;
             /** Request Id */
@@ -2877,6 +2937,17 @@ export interface components {
              * @enum {string}
              */
             spider: "cnn" | "foxnews" | "nbcnews" | "reuters" | "bbc" | "apnews" | "guardian" | "nytimes" | "washingtonpost" | "wsj" | "aljazeera" | "cbsnews";
+        };
+        /** CrawlResolution */
+        CrawlResolution: {
+            /** Expected Epoch */
+            expected_epoch: number;
+            /** Reason */
+            reason: string;
+            /** Shutdown Evidence */
+            shutdown_evidence: string;
+            /** Verified Shutdown */
+            verified_shutdown: boolean;
         };
         /** CrawlSchedule */
         CrawlSchedule: {
@@ -3381,6 +3452,10 @@ export interface components {
         };
         /** EventView */
         EventView: {
+            /** Article Event Id */
+            article_event_id?: string | null;
+            /** Article Revision Id */
+            article_revision_id?: string | null;
             /** Batch Id */
             batch_id: number | null;
             /** Checkpoint Generation */
@@ -3676,6 +3751,32 @@ export interface components {
             /** Request Id */
             request_id: string;
         };
+        /** InterruptedCrawl */
+        InterruptedCrawl: {
+            /** Epoch */
+            epoch: number;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: string;
+            /** Owner Id */
+            owner_id: string;
+            /** Spider */
+            spider: string;
+            /** Worker */
+            worker: string;
+            /** Worker Outcome */
+            worker_outcome: string | null;
+        };
+        /** InterruptedCrawls */
+        InterruptedCrawls: {
+            /** Items */
+            items: components["schemas"]["InterruptedCrawl"][];
+            /** Request Id */
+            request_id: string;
+            /** Truncated */
+            truncated: boolean;
+        };
         /** JobActivity */
         JobActivity: {
             /** History */
@@ -3957,7 +4058,7 @@ export interface components {
              * Id
              * @enum {string}
              */
-            id: "count" | "error_proportion" | "sentiment_proportion" | "category_proportion" | "field_completeness" | "latency_distribution" | "confidence_histogram" | "lexical_terms";
+            id: "count" | "error_proportion" | "sentiment_proportion" | "category_proportion" | "field_completeness" | "latency_distribution" | "publication_delay" | "confidence_histogram" | "lexical_terms";
             /**
              * Operator
              * @enum {string}
@@ -4147,6 +4248,36 @@ export interface components {
             /** Note */
             note: string;
         };
+        /** ObservedComparison */
+        ObservedComparison: {
+            /** Comparison State */
+            comparison_state: string;
+            /** Current Receipts */
+            current_receipts: number;
+            /**
+             * From
+             * Format: date-time
+             */
+            from: string;
+            /** Last Successful Delivery */
+            last_successful_delivery: string | null;
+            /**
+             * Prior From
+             * Format: date-time
+             */
+            prior_from: string;
+            /** Prior Receipts */
+            prior_receipts: number;
+            /** Prior Receipts Per Second */
+            prior_receipts_per_second: number;
+            /** Receipts Per Second */
+            receipts_per_second: number;
+            /**
+             * To
+             * Format: date-time
+             */
+            to: string;
+        };
         /** OperationalCoverage */
         OperationalCoverage: {
             /** Detail */
@@ -4248,6 +4379,8 @@ export interface components {
         };
         /** OverviewView */
         OverviewView: {
+            /** Active Incidents */
+            active_incidents?: components["schemas"]["ActiveIncident"][];
             /** Analytics Lag */
             analytics_lag?: number | null;
             /**
@@ -4257,6 +4390,7 @@ export interface components {
             as_of: string;
             /** Backlog */
             backlog?: number | null;
+            comparison?: components["schemas"]["ObservedComparison"] | null;
             coverage: components["schemas"]["OperationalCoverage"];
             /** Failures */
             failures: components["schemas"]["EventView"][];
@@ -4265,6 +4399,11 @@ export interface components {
              * @default true
              */
             incidents_available: boolean;
+            /**
+             * Incidents Truncated
+             * @default false
+             */
+            incidents_truncated: boolean;
             metrics: components["schemas"]["MetricsView"];
             /** Observed At */
             observed_at: string | null;
@@ -5365,6 +5504,33 @@ export interface components {
             /** Warnings */
             warnings: string[];
         };
+        /** SourceDirectory */
+        SourceDirectory: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            coverage: components["schemas"]["OperationalCoverage"];
+            /** Items */
+            items: components["schemas"]["SourceDirectoryItem"][];
+            /** Observed At */
+            observed_at: string | null;
+            /** Request Id */
+            request_id: string;
+            /** Truncated */
+            truncated: boolean;
+            /** Warnings */
+            warnings: string[];
+        };
+        /** SourceDirectoryItem */
+        SourceDirectoryItem: {
+            /** Configured */
+            configured: boolean;
+            latest_run: components["schemas"]["RunView"] | null;
+            /** Source Id */
+            source_id: string;
+        };
         /** SourceInterval */
         SourceInterval: {
             /** End Minute */
@@ -5754,7 +5920,7 @@ export interface components {
              * @default bar
              * @enum {string}
              */
-            chart: "bar" | "line" | "table" | "metric";
+            chart: "bar" | "line" | "stacked_bar" | "time_heatmap" | "table" | "metric";
             /**
              * Drilldown
              * @default exact_when_supported
@@ -8567,6 +8733,80 @@ export interface operations {
             };
         };
     };
+    interrupted_crawls_api_v1_operations_crawls_interrupted_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterruptedCrawls"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     list_schedules_api_v1_operations_crawls_schedules_get: {
         parameters: {
             query?: {
@@ -8804,6 +9044,86 @@ export interface operations {
             };
         };
     };
+    resolve_interrupted_api_v1_operations_crawls__id__resolve_interrupted_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CrawlResolution"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemBody"];
+                };
+            };
+        };
+    };
     create_import_api_v1_operations_imports_post: {
         parameters: {
             query?: never;
@@ -8844,7 +9164,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                name: "pipeline_status" | "spark_backlog" | "analytics_lag" | "model_latency";
+                name: "pipeline_status" | "spark_backlog" | "analytics_lag" | "model_latency" | "model_serving";
             };
             cookie?: never;
         };
@@ -10241,6 +10561,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunPage"];
+                };
+            };
+        };
+    };
+    source_directory_api_v1_sources_directory_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceDirectory"];
                 };
             };
         };

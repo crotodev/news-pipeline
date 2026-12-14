@@ -1,6 +1,7 @@
 import { vi, it, expect, beforeEach } from "vitest";
 import { render, screen, act } from "@testing-library/react";
-import { Chart, exportContext } from "./Chart";
+import { Chart } from "./ChartRenderer";
+import { exportContext } from "./ChartContext";
 import type { AnalyticsResponse } from "../../lib/api";
 const mocks = vi.hoisted(() => ({
   getDataURL: vi.fn(),

@@ -47,7 +47,7 @@ class WidgetLayout(StrictModel):
         return self
 
 class WidgetConfig(StrictModel):
-    chart: Literal['bar','line','table','metric'] = 'bar'
+    chart: Literal['bar','line','stacked_bar','time_heatmap','table','metric'] = 'bar'
     show_table: bool = True
     drilldown: Literal['exact_when_supported'] = 'exact_when_supported'
 
@@ -62,7 +62,7 @@ class DashboardWidget(StrictModel):
     config: WidgetConfig = Field(default_factory=WidgetConfig)
     @model_validator(mode='after')
     def compatible(self):
-        if self.config.chart=='line' and self.query.dimension!='time': raise ValueError('Line charts require time grouping')
+        if self.config.chart in ('line','time_heatmap') and self.query.dimension!='time': raise ValueError('Line charts require time grouping')
         if self.config.chart=='metric' and (self.query.dimension!='none' or self.query.metric not in {'count','error_proportion','sentiment_proportion','category_proportion','field_completeness'}): raise ValueError('Metric cards require a scalar metric')
         return self
 

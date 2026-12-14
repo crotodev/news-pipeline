@@ -495,3 +495,19 @@ async def test_parallel_dashboard_queries_release_auth_connection(database, monk
             assert all(response.json()['watermark_scope'] == 'database' for response in responses)
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_publication_delay_uses_valid_pairs_distinct_from_inference(article_env):
+    from app.models.articles import article_revisions
+    _,client,factory,_,_=article_env
+    async with factory() as session,session.begin():
+        await session.execute(update(article_revisions).values(published_at=text("scraped_at - interval '120 seconds'")))
+    body=await query(client,metric='publication_delay')
+    value=point(body)
+    assert value['value']==120 and value['eligible_count']==value['sample_count']
+    assert value['distribution']['p95']==120 and value['drilldown']
+    async with factory() as session,session.begin():
+        await session.execute(update(article_revisions).values(published_at=text("scraped_at + interval '1 second'")))
+    missing=point(await query(client,metric='publication_delay'))
+    assert missing['eligible_count']==0 and missing['value'] is None

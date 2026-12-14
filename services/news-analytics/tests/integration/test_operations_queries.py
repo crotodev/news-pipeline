@@ -298,3 +298,20 @@ async def test_named_metric_failure_envelope_retains_request_and_coverage(ops_en
     assert response.status_code==200 and body["request_id"]==response.headers["X-Request-ID"]
     assert body["as_of"] and body["observed_at"] is None
     assert body["coverage"]["status"]=="unknown" and body["warnings"]==["metrics_"+state]
+
+
+@pytest.mark.asyncio
+async def test_directory_includes_configured_idle_and_observed_comparison(ops_env):
+    app,client,_,_=ops_env
+    app.state.settings.collector_sources=['never-ran']
+    response=await client.get('/api/v1/sources/directory')
+    assert response.status_code==200,response.text
+    rows={item['source_id']:item for item in response.json()['items']}
+    assert rows['never-ran']['configured'] and rows['never-ran']['latest_run'] is None
+    assert rows['alpha']['latest_run']['state']=='idle'
+    body=(await client.get('/api/v1/overview')).json()
+    assert body['comparison']['comparison_state']=='insufficient_prior_history'
+    assert body['comparison']['last_successful_delivery'] is not None
+    events=(await client.get('/api/v1/events')).json()['items']
+    assert all('article_event_id' in event for event in events)
+    assert any('sink=kafka' in event['message_preview'] for event in events)

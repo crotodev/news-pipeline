@@ -268,3 +268,36 @@ async def test_schedule_confirmation_retries_create_once_per_owner(auth_env):
     async with factory() as session:
         assert await session.scalar(select(func.count()).select_from(audit_events).where(
             audit_events.c.action == "schedule.create", audit_events.c.target == ident)) == 1
+
+
+@pytest.mark.asyncio
+async def test_admin_resolves_revoked_owner_only_after_verified_shutdown(auth_env):
+    from app.jobs.store import jobs, job_attempts
+    from app.models.access import users, audit_events
+    app,client,factory,store=await configured(auth_env)
+    first=(await submit(client)).json()['item']
+    lease=(await claim(client)).json()['item']
+    endpoint='/api/v1/operations/crawls/'+first['id']+'/resolve-interrupted'
+    body={'expected_epoch':lease['epoch'],'verified_shutdown':True,
+          'reason':'Departed operator','shutdown_evidence':'Verified fixture container stopped and child reaped'}
+    assert (await client.post(endpoint,json=body)).status_code==403
+    await add_user(factory,id='admin',role='admin')
+    client.headers['X-CSRF-Token']=(await login(client)).json()['csrf_token']
+    assert (await client.post(endpoint,json=body)).status_code==409
+    async with factory() as session,session.begin():
+        await session.execute(update(users).where(users.c.id=='owner').values(disabled=True))
+        await session.execute(update(jobs).where(jobs.c.id==first['id']).values(lease_expires_at=func.clock_timestamp()-timedelta(seconds=1)))
+    await store.claim('recovery')
+    for bad in ({**body,'verified_shutdown':False},{**body,'shutdown_evidence':' '},{**body,'verified_shutdown':'true'}):
+        assert (await client.post(endpoint,json=bad)).status_code==422
+    assert (await client.post(endpoint,json={**body,'expected_epoch':lease['epoch']+1})).status_code==409
+    responses=await asyncio.gather(client.post(endpoint,json=body),client.post(endpoint,json=body))
+    assert sorted(r.status_code for r in responses)==[200,409]
+    async with factory() as session:
+        row=(await session.execute(select(jobs).where(jobs.c.id==first['id']))).mappings().one()
+        assert row['owner_id']=='owner' and row['result'].get('worker_outcome') is None
+        assert row['state']=='failed' and row['result']['resolution']['method']=='operator_attested_shutdown'
+        assert await session.scalar(select(func.count()).select_from(audit_events).where(audit_events.c.action=='crawl.resolve_interrupted'))==1
+    second=(await submit(client,key='new-owner')).json()['item']
+    next_lease=(await claim(client)).json()['item']
+    assert next_lease['id']==second['id'] and next_lease['id']!=first['id']

@@ -1,0 +1,31 @@
+# Optional local serving telemetry for the owned browser fixture. No model downloads.
+services:
+  tests:
+    environment:
+      ANALYTICS_PROMETHEUS_URL: http://prometheus:9090
+      ANALYTICS_SERVING_FIXTURE: "1"
+  news-model-api:
+    image: analytics-task12-model-test
+    working_dir: /app
+    cpuset: "0-1"
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      OMP_NUM_THREADS: "1"
+      WEB_CONCURRENCY: "2"
+      LOG_LEVEL: WARNING
+      PORT: "9000"
+    volumes:
+      - ./services/news-model-api:/app:ro
+    command: [sh, docker-entrypoint.sh]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/ready',timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 35
+    networks: [analytics-test]
+  prometheus:
+    image: prom/prometheus:v3.2.1@sha256:6927e0919a144aa7616fd0137d4816816d42f6b816de3af269ab065250859a62
+    volumes:
+      - ./tests/analytics/serving-prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks: [analytics-test]

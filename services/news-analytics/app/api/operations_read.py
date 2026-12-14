@@ -1,17 +1,17 @@
 """Authenticated operational dashboards; external metrics remain server-side."""
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Literal
 from fastapi import APIRouter, Depends, Request
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.permissions import require_permission
 from app.api.problems import Problem
 from app.api.articles import codec
 from app.db import get_session
 from app.models import operations as t
-from app.schemas.operations import OperationsFilters, OverviewView, EventPage, BatchPage, RunPage, BatchDetail, RunDetail, MetricsView
+from app.schemas.operations import OperationsFilters, OverviewView, EventPage, BatchPage, RunPage, BatchDetail, RunDetail, MetricsView, SourceDirectory
 from app.queries import operations as queries
 from app.queries.prometheus import read_metrics
 from app.queries.cursors import InvalidCursor
@@ -60,6 +60,21 @@ async def batches(request: Request,spec: OperationsFilters=Depends(filters),sess
 async def sources(request: Request,spec: OperationsFilters=Depends(filters),session: AsyncSession=Depends(get_session)):
     return await listing("runs",request,session,spec)
 
+@router.get('/sources/directory', response_model=SourceDirectory)
+async def source_directory(request:Request,session:AsyncSession=Depends(get_session)):
+    from app.models.access import source_settings
+    await queries.bounded(session,request.app.state.settings)
+    configured=set(request.app.state.settings.collector_sources)
+    configured.update((await session.execute(select(source_settings.c.source_id).limit(201))).scalars())
+    observed=set((await session.execute(select(t.crawl_runs.c.source).where(t.crawl_runs.c.source.is_not(None)).distinct().order_by(t.crawl_runs.c.source).limit(201))).scalars())
+    sources=sorted(configured|observed)
+    items=[]
+    for source in sources[:200]:
+        row=(await session.execute(select(t.crawl_runs).where(t.crawl_runs.c.source==source)
+            .order_by(t.crawl_runs.c.updated_at.desc(),t.crawl_runs.c.run_id).limit(1))).mappings().one_or_none()
+        items.append({'source_id':source,'configured':source in configured,'latest_run':await queries.run_view(session,row) if row else None})
+    return {**envelope(request),'items':items,'truncated':len(sources)>200}
+
 @router.get("/batches/{id}",response_model=BatchDetail)
 async def batch(id: str,request: Request,session: AsyncSession=Depends(get_session)):
     try: generation,batch_id=queries.decode_batch_id(id)
@@ -86,7 +101,7 @@ class MetricQuery(BaseModel):
     step: int=Field(default=30,ge=10,le=3600)
 
 @router.get("/operations/metrics/{name}",response_model=MetricsView)
-async def metrics(name: Literal["pipeline_status","spark_backlog","analytics_lag","model_latency"],request: Request):
+async def metrics(name: Literal["pipeline_status","spark_backlog","analytics_lag","model_latency","model_serving"],request: Request):
     try:
         spec=MetricQuery.model_validate(dict(request.query_params))
         if any(len(request.query_params.getlist(k))!=1 for k in request.query_params): raise ValueError()
@@ -113,4 +128,23 @@ async def overview(request: Request,spec: OperationsFilters=Depends(filters),ses
         by_topic={p.labels.get("topic"):p.value for p in points}
         return sum(by_topic[topic] for topic in topics) if metrics.state=="ok" and not reasons and all(topic in by_topic for topic in topics) else None
     settings=request.app.state.settings
-    return {**envelope(request,items=failures),"incidents_available":True,"failures":failures,"stages":stages,"metrics":metrics,"backlog":total("pipeline_spark_backlog","spark",[settings.raw_topic]),"analytics_lag":total("pipeline_analytics_lag","analytics",[settings.raw_topic,settings.enriched_topic,settings.events_topic])}
+    from app.models.articles import ingest_receipts
+    from app.alerts.tables import incidents
+    end=spec.to or datetime.now(timezone.utc); start=spec.from_ or end-timedelta(days=7)
+    duration=end-start
+    if not timedelta(0)<duration<=timedelta(days=366):raise Problem(422,'query_window','Invalid comparison window')
+    prior=start-duration
+    receipt_clauses=[ingest_receipts.c.origin.in_(['raw','enriched']),ingest_receipts.c.received_at>=prior,ingest_receipts.c.received_at<end]
+    # Operational source filtering follows correlated run events. Do not imply
+    # receipt counts match source filters without exact source attribution.
+    from app.models.articles import article_revisions
+    relation=ingest_receipts.outerjoin(article_revisions,article_revisions.c.id==ingest_receipts.c.revision_id)
+    if spec.sources:receipt_clauses.append(article_revisions.c.source.in_(spec.sources))
+    current,previous=(await session.execute(select(func.count().filter(ingest_receipts.c.received_at>=start),
+        func.count().filter(ingest_receipts.c.received_at<start)).select_from(relation).where(*receipt_clauses))).one()
+    last=await session.scalar(select(func.max(t.sink_deliveries.c.completed_at)).where(t.sink_deliveries.c.status=='completed',t.sink_deliveries.c.completed_at>=start,t.sink_deliveries.c.completed_at<end))
+    active=(await session.execute(select(incidents.c.id,incidents.c.state,incidents.c.cause).where(incidents.c.resolved_at.is_(None)).order_by(incidents.c.created_at.desc(),incidents.c.id).limit(21))).mappings().all()
+    comparison={'from':start,'to':end,'prior_from':prior,'current_receipts':current,'prior_receipts':previous,
+        'receipts_per_second':current/duration.total_seconds(),'prior_receipts_per_second':previous/duration.total_seconds(),
+        'last_successful_delivery':last,'comparison_state':'observed_partial' if previous else 'insufficient_prior_history'}
+    return {'comparison':comparison,'active_incidents':active[:20],'incidents_truncated':len(active)>20,**envelope(request,items=failures),"incidents_available":True,"failures":failures,"stages":stages,"metrics":metrics,"backlog":total("pipeline_spark_backlog","spark",[settings.raw_topic]),"analytics_lag":total("pipeline_analytics_lag","analytics",[settings.raw_topic,settings.enriched_topic,settings.events_topic])}

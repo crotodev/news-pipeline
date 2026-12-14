@@ -21,6 +21,7 @@ def catalog():
         "sentiment_proportion": "Rows with a non-null sentiment label; numerator matches label.",
         "category_proportion": "Rows with a non-null category label; numerator matches label.",
         "field_completeness": "All rows; numerator field is non-null and nonempty for text.",
+        "publication_delay": "Rows with both publication and scrape timestamps and nonnegative publication-to-scrape seconds. Missing or reversed pairs excluded from the valid-pair denominator.",
         "latency_distribution": (
             "Rows with known received and inferred timestamps (actual attempt for "
             "enriched receipts, otherwise selected result) and nonnegative elapsed seconds."
@@ -43,7 +44,7 @@ def catalog():
         elif name == "field_completeness":
             fields = COMPLETENESS_FIELDS
         unit = "proportion" if operator == "proportion" else "rows"
-        if name == "latency_distribution":
+        if name in {"latency_distribution", "publication_delay"}:
             unit = "seconds"
         metrics.append(MetricDefinition(
             id=name,

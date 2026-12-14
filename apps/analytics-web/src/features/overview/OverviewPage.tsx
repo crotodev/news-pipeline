@@ -35,7 +35,28 @@ export function OverviewPage() {
                 <Link to={"/events?" + ops.params}>Inspect events ↗</Link>
               </div>
               {data.incidents_available ? (
-                <IncidentLink context="pipeline" />
+                <div>
+                  <IncidentLink context="pipeline" />
+                  <h3>Active incidents</h3>
+                  {data.active_incidents?.length ? (
+                    <ul>
+                      {data.active_incidents.map((i) => (
+                        <li key={i.id}>
+                          <Link
+                            to={"/alerts?incident=" + encodeURIComponent(i.id)}
+                          >
+                            {i.state} · {i.cause}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p>No active incidents recorded.</p>
+                  )}
+                  {data.incidents_truncated && (
+                    <Link to="/alerts">More active incidents</Link>
+                  )}
+                </div>
               ) : (
                 <DataState
                   state="unavailable"
@@ -72,8 +93,17 @@ export function OverviewPage() {
                     className="ops-stage"
                     to={{
                       pathname:
-                        stage.id === "sources" ? "/sources" : "/streaming",
-                      search: ops.params.toString(),
+                        {
+                          sources: "/sources",
+                          kafka: "/streaming",
+                          spark: "/streaming",
+                          model_api: "/models",
+                          analytics: "/settings",
+                        }[stage.id] || "/events",
+                      search:
+                        stage.id === "analytics"
+                          ? "tab=storage"
+                          : ops.params.toString(),
                     }}
                   >
                     <span className="eyebrow">
@@ -121,11 +151,40 @@ export function OverviewPage() {
                     {point.labels.reason?.replaceAll("_", " ")}
                   </p>
                 ))}
-              <DataState
-                state="insufficient-history"
-                observedAt={data.metrics.observed_at ?? null}
-                detail="Historical readiness comparison needs multiple observations. Current status does not imply historical availability."
-              />
+              {data.comparison && (
+                <section>
+                  <h3>Observed throughput and change</h3>
+                  <p>
+                    Current{" "}
+                    <Instant value={data.comparison.from} zone={ops.zone} /> to{" "}
+                    <Instant value={data.comparison.to} zone={ops.zone} /> ·
+                    prior starts{" "}
+                    <Instant
+                      value={data.comparison.prior_from}
+                      zone={ops.zone}
+                    />
+                  </p>
+                  <p>
+                    Stored article receipts: {data.comparison.current_receipts}{" "}
+                    current / {data.comparison.prior_receipts} prior ·{" "}
+                    {data.comparison.receipts_per_second.toFixed(3)} receipts/s
+                    current /{" "}
+                    {data.comparison.prior_receipts_per_second.toFixed(3)}{" "}
+                    prior.
+                  </p>
+                  <p>
+                    {data.comparison.comparison_state.replaceAll("_", " ")} ·
+                    observed counts do not certify upstream completeness.
+                  </p>
+                  <p>
+                    Last confirmed sink delivery in this window (pipeline-wide):{" "}
+                    <Instant
+                      value={data.comparison.last_successful_delivery}
+                      zone={ops.zone}
+                    />
+                  </p>
+                </section>
+              )}
             </section>
           </>
         )}

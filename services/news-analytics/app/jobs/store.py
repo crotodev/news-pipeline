@@ -56,7 +56,7 @@ class Lease:
 
 
 def permission(kind):
-    return 'analyze' if kind in (JobKind.EXPORT, JobKind.REPORT) else 'operate'
+    return 'admin' if kind == JobKind.RETENTION else 'analyze' if kind in (JobKind.EXPORT, JobKind.REPORT) else 'operate'
 
 
 def public(row):
@@ -68,18 +68,33 @@ def fence(lease):
             jobs.c.epoch == lease.epoch, jobs.c.lease_expires_at > func.clock_timestamp())
 
 
+def retention_schedule_id(owner_id):
+    return 'retention-byte-expiry:' + hashlib.sha256(owner_id.encode()).hexdigest()
+
+
 class JobStore:
     def __init__(self, factory: async_sessionmaker, registry: HandlerRegistry):
         self.factory, self.registry = factory, registry
 
     async def _actor(self, session, actor, required):
         row = (await session.execute(select(users).where(users.c.id == actor.id,
-            users.c.disabled.is_(False), users.c.bootstrap_pending.is_(False)))).mappings().one_or_none()
+            users.c.disabled.is_(False), users.c.bootstrap_pending.is_(False)).with_for_update())).mappings().one_or_none()
         if row is None:
             raise Problem(403, 'permission_denied', 'Permission denied')
         current = Principal(row['id'], row['email'], row['role'])
         enforce_permission(current, required)
         return current
+
+    async def authorize_effect(self, session, lease, *, settings=None):
+        if lease.kind not in (JobKind.IMPORT, JobKind.RETENTION):
+            return
+        row = (await session.execute(select(*JOB_FIELDS).where(*fence(lease)))).mappings().one()
+        required = permission(lease.kind)
+        if lease.kind == JobKind.RETENTION and row['schedule_id'] == retention_schedule_id(row['owner_id']):
+            if settings is None or settings.retention_policy.owner_id != row['owner_id']:
+                raise Problem(403, 'permission_denied', 'Scheduled retention delegation unavailable')
+            required = 'operate'
+        await self._actor(session, Principal(row['owner_id'], '', 'reader'), required)
 
     async def _owned(self, session, actor, id):
         row = (await session.execute(select(*JOB_FIELDS).where(jobs.c.id == id,
@@ -98,7 +113,7 @@ class JobStore:
         payload_hash = hashlib.sha256(canonical).hexdigest()
         key_hash = hashlib.sha256(idempotency_key.encode()).hexdigest()
         async def persist(session):
-            await self._actor(session, actor, permission(kind))
+            await self._actor(session, actor, 'operate' if kind == JobKind.RETENTION and schedule_id == retention_schedule_id(actor.id) else permission(kind))
             row = (await session.execute(insert(jobs).values(id=uuid4().hex,owner_id=actor.id,
                 kind=kind.value,state='queued',payload=validated,payload_hash=payload_hash,
                 idempotency_hash=key_hash,request_id=request_id,retry_policy=spec.retry_policy.value,
@@ -146,6 +161,7 @@ class JobStore:
         async with self.factory() as session, session.begin():
             row = await self._owned(session,actor,id)
             await self._actor(session,actor,'operate')
+            await self._actor(session,actor,permission(row['kind']))
             if row['kind'] in (JobKind.ALERT_EVALUATION, JobKind.ALERT_DELIVERY):
                 raise Problem(409, 'job_retry_state', 'Alert work is managed by the scheduler')
             spec = self.registry.require(JobKind(row['kind']))
@@ -161,6 +177,35 @@ class JobStore:
             await record_job_audit(session,row=row,action='retry',actor_id=actor.id,
                 request_id=request_id,reason='operator_retry')
             return public(row)
+
+    async def resolve_interrupted_crawl(self, actor, id, *, epoch, reason, shutdown_evidence, request_id):
+        from app.auth.audit import record_audit
+        async with self.factory() as session, session.begin():
+            await self._actor(session, actor, 'admin')
+            row = (await session.execute(select(*JOB_FIELDS).where(jobs.c.id == id,
+                jobs.c.kind == JobKind.CRAWL).with_for_update())).mappings().one_or_none()
+            if row is None:
+                raise Problem(404, 'resource_not_found', 'Resource not found')
+            active = await session.scalar(select(job_attempts.c.job_id).where(
+                job_attempts.c.job_id == id, job_attempts.c.outcome == 'running').limit(1))
+            if (row['state'] != 'interrupted' or row['epoch'] != epoch or active
+                    or row['lease_owner'] is not None or row['lease_expires_at'] is not None):
+                raise Problem(409, 'crawl_resolution_conflict', 'Refresh the interrupted attempt before resolving')
+            attempt = (await session.execute(select(job_attempts).where(
+                job_attempts.c.job_id == id, job_attempts.c.attempt == epoch))).mappings().one_or_none()
+            if attempt is None or attempt['finished_at'] is None:
+                raise Problem(409, 'crawl_resolution_conflict', 'Attempt is not quiescent')
+            resolution = {'method':'operator_attested_shutdown', 'expected_epoch':epoch,
+                'reason':reason, 'shutdown_evidence':shutdown_evidence, 'worker':attempt['worker'],
+                'original_outcome':row['result'].get('worker_outcome'), 'resolved_by':actor.id}
+            saved = (await session.execute(update(jobs).where(jobs.c.id == id).values(
+                state='failed', error_code='interrupted_admin_resolved',
+                result={**row['result'], 'resolution':resolution}, updated_at=func.clock_timestamp())
+                .returning(*JOB_FIELDS))).mappings().one()
+            await record_audit(session, actor_id=actor.id, action='crawl.resolve_interrupted',
+                target='job:'+id, request_id=request_id, reason=reason,
+                before={'state':row['state'],'epoch':epoch,'owner_id':row['owner_id']}, after=resolution)
+            return public(saved)
 
     async def claim(self, owner: str, *, lease_seconds: float=30, kinds=None, crawl_spiders=None) -> Lease | None:
         self._validate_lease(owner,lease_seconds)

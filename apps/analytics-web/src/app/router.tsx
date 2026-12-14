@@ -1,3 +1,4 @@
+import { SourceDetail } from "../features/sources/SourceDirectory";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useSession } from "./providers";
 import { AppShell, WorkspacePage, sections } from "../components/AppShell";
@@ -73,6 +74,7 @@ export function AppRoutes() {
             />
           }
         />
+        <Route path="sources/:sourceId" element={<SourceDetail />} />
         {sections.map((section) => (
           <Route
             key={section.path}

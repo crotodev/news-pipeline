@@ -1,4 +1,6 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { ArticleDrawer } from "../articles/ArticleDrawer";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useSession } from "../../app/providers";
 import { Link } from "react-router-dom";
 import { DataState } from "../../components/DataState";
 import { ApiProblem, type EventView, type MetricsView } from "../../lib/api";
@@ -6,13 +8,16 @@ import { formatInstant } from "../../lib/filters";
 import "./operations.css";
 export function Instant({
   value,
-  zone = "UTC",
+  zone,
 }: {
   value?: string | null;
   zone?: string;
 }) {
+  const { identity } = useSession();
   return value ? (
-    <time dateTime={value}>{formatInstant(value, zone)}</time>
+    <time dateTime={value}>
+      {formatInstant(value, zone || identity?.timezone || "UTC")}
+    </time>
   ) : (
     <>Unknown observation time</>
   );
@@ -139,6 +144,7 @@ export function EventLinks({
   event: EventView;
   search?: string;
 }) {
+  const [articleOpen, setArticleOpen] = useState(false);
   const eventSearch = new URLSearchParams(search);
   eventSearch.delete("cursor");
   eventSearch.delete("q");
@@ -161,6 +167,23 @@ export function EventLinks({
         <Link to={"/streaming?" + batch}>Batch {event.batch_id}</Link>
       )}
       {event.run_id && <Link to={"/sources?" + run}>Run {event.run_id}</Link>}
+      {event.article_revision_id ? (
+        <button onClick={() => setArticleOpen(true)}>Exact article</button>
+      ) : event.article_event_id ? (
+        <span>
+          Article reference {event.article_event_id} · revision unavailable
+        </span>
+      ) : (
+        <span>No article correlation</span>
+      )}
+      {articleOpen && event.article_revision_id && (
+        <ArticleDrawer
+          id={"revision:" + event.article_revision_id}
+          timezone="UTC"
+          window={{}}
+          onClose={() => setArticleOpen(false)}
+        />
+      )}
       <Link to={"/events?" + eventSearch}>Correlated events</Link>
     </span>
   );

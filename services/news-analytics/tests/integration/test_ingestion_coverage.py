@@ -80,7 +80,7 @@ async def test_initial_trim_is_explicit_and_generations_have_independent_coverag
         future.result(15)
     first = Ingestor(factory, group="initial", generation="one", topic_kinds=topics)
     result = await first.assign(topic, 0, 1, 2)
-    assert result.recovery_required
+    assert not result.recovery_required
     async with factory() as session:
         row = (await session.execute(text("SELECT * FROM consumer_coverage"))).mappings().one()
         assert row["initial_earliest"] == 1
@@ -171,3 +171,39 @@ async def test_reassignment_preserves_completed_initial_snapshot_when_topic_grow
             assert await session.scalar(text("SELECT status FROM consumer_coverage")) == "complete"
     finally:
         await restarted.close()
+
+
+@pytest.mark.asyncio
+async def test_trimmed_bootstrap_consumes_retained_and_future_after_reassign(ingestion_db, broker):
+    from app.ingestion.consumer import Ingestor, KafkaRunner
+    factory, _ = ingestion_db
+    config, topics, create, produce = broker
+    topic = create()
+    produce(topic, wire(), wire(), wire())
+    admin = AdminClient(config)
+    for future in admin.delete_records([TopicPartition(topic, 0, 2)]).values():
+        future.result(15)
+    group = "bootstrap-" + uuid4().hex
+    # Simulate the old release's parked prefix-only history. Its stored baseline
+    # is sufficient to distinguish this from an expired preexisting obligation.
+    old = Ingestor(factory, group=group, generation="test", topic_kinds=topics)
+    owned = await old.assign(topic, 0, 2, 3)
+    await old.leases.release(owned.token)
+    for target in (3, 4):
+        if target == 4:
+            produce(topic, wire())
+        runner = KafkaRunner(Ingestor(factory, group=group, generation="test", topic_kinds=topics), config["bootstrap.servers"])
+        await runner.start()
+        try:
+            async def consumed():
+                async with factory() as session:
+                    return await session.scalar(text("SELECT next_offset FROM consumer_offsets")) == target
+            await until(runner, consumed)
+            assert runner.status == "running"
+            async with factory() as session:
+                row = (await session.execute(text("SELECT * FROM consumer_coverage"))).mappings().one()
+                assert row["initial_earliest"] == 2 and row["status"] == "gapped"
+                assert row["gaps"] == [{"start": 0, "end": 2, "reason": "initial_retention"}]
+                assert await session.scalar(text("SELECT count(*) FROM ingest_receipts")) == target - 2
+        finally:
+            await runner.close()

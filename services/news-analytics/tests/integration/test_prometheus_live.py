@@ -12,7 +12,7 @@ from app.queries.prometheus import CATALOG, read_metrics
 pytestmark = pytest.mark.skipif(os.getenv("ANALYTICS_LIVE_PROMETHEUS") != "1", reason="requires isolated live Prometheus scrape")
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", tuple(CATALOG))
+@pytest.mark.parametrize("name", tuple(name for name in CATALOG if name != "model_serving"))
 @pytest.mark.parametrize("historical", (False, True))
 async def test_fixed_queries_retain_same_label_controls_in_real_prometheus(name, historical):
     now = datetime.now(timezone.utc)

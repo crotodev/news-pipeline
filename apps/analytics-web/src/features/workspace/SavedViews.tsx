@@ -197,6 +197,16 @@ export function SavedViews({
           )}
         </>
       )}
+      {query.isError && (
+        <button
+          onClick={() => {
+            setPages([null]);
+            if (!cursor) void query.refetch();
+          }}
+        >
+          Restart from first page
+        </button>
+      )}
       {shared.isError && (
         <DataState
           state="error"

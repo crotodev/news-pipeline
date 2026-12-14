@@ -1,3 +1,4 @@
+import { ServingMetrics } from "./ServingMetrics";
 import { IncidentLink } from "../alerts/IncidentLink";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -139,6 +140,7 @@ export function ModelsPage() {
           )}
         </>
       )}
+      <ServingMetrics />
       <TrainingRuns />
     </section>
   );

@@ -9,7 +9,7 @@ from app.models.history import analytics_rollups
 from app.models.access import integration_settings
 from app.jobs.handlers import HandlerSpec,JobKind,RetryPolicy,RetryableJobError
 from sqlalchemy.exc import DBAPIError
-from app.jobs.store import jobs,JobStore
+from app.jobs.store import jobs,JobStore,retention_schedule_id
 from app.queries.articles import article_rows,dataset_state
 from app.auth.audit import record_audit
 from app.storage.artifacts import artifacts, artifact_extension, owned_paths
@@ -111,6 +111,7 @@ async def run_retention(context,payload,settings,storage):
             try:
                 await session.execute(select(func.set_config("statement_timeout",str(settings.analytics_timeout_ms),True)))
                 await context.lock_effect(session)
+                await context.store.authorize_effect(session, context.lease, settings=settings)
                 await session.execute(select(func.pg_advisory_xact_lock(270027)))
                 policy, _ = await effective_policy(session, settings, lock=True)
                 if not (policy.raw_payload_days or policy.artifacts):
@@ -165,12 +166,21 @@ async def enqueue_due(factory,registry,settings):
     policy=settings.retention_policy
     if not policy.owner_id or not (policy.raw_payload_days or policy.artifacts):return 0
     from app.jobs.alerts import schedule_actor
+    from app.jobs.schedules import schedules
     async with factory() as session,session.begin():
         policy, _ = await effective_policy(session, settings, lock=True)
         if not (policy.raw_payload_days or policy.artifacts):
             return 0
         now=await session.scalar(select(func.clock_timestamp()))
         actor=await schedule_actor(session,policy.owner_id)
+        schedule_id=retention_schedule_id(actor.id)
+        # Internal delegation is represented by a real owned schedule to satisfy
+        # the durable job FK. The daily policy tick owns execution; the generic
+        # report/crawl scheduler must never execute this paused marker.
+        await session.execute(insert(schedules).values(id=schedule_id,owner_id=actor.id,
+            job_type=JobKind.RETENTION,spec={},timezone='UTC',schedule={},paused=True)
+            .on_conflict_do_nothing(index_elements=[schedules.c.id]))
         await JobStore(factory,registry).enqueue(actor,JobKind.RETENTION,{},
-            idempotency_key='retention:'+now.date().isoformat(),request_id='retention-tick',session=session)
+            idempotency_key='retention:'+now.date().isoformat(),request_id='retention-tick',session=session,
+            schedule_id=schedule_id,scheduled_for=now.replace(hour=0,minute=0,second=0,microsecond=0))
     return 1

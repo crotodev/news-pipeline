@@ -4,11 +4,11 @@ from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 from app.schemas.queries import ArticleFilters, DatasetEnvelope, DatasetCoverage
-Metric = Literal['count', 'error_proportion', 'sentiment_proportion', 'category_proportion', 'field_completeness', 'latency_distribution', 'confidence_histogram', 'lexical_terms']
+Metric = Literal['count', 'error_proportion', 'sentiment_proportion', 'category_proportion', 'field_completeness', 'latency_distribution', 'publication_delay', 'confidence_histogram', 'lexical_terms']
 Dimension = Literal['none', 'source', 'category', 'sentiment', 'time']
 Operator = Literal['count', 'proportion', 'distribution', 'histogram', 'frequency']
 FieldName = Literal['title', 'author', 'summary', 'source', 'published_at', 'scraped_at', 'sentiment_label', 'sentiment_score', 'category_label', 'category_score']
-OPERATORS = {'count': 'count', 'error_proportion': 'proportion', 'sentiment_proportion': 'proportion', 'category_proportion': 'proportion', 'field_completeness': 'proportion', 'latency_distribution': 'distribution', 'confidence_histogram': 'histogram', 'lexical_terms': 'frequency'}
+OPERATORS = {'count': 'count', 'error_proportion': 'proportion', 'sentiment_proportion': 'proportion', 'category_proportion': 'proportion', 'field_completeness': 'proportion', 'latency_distribution': 'distribution', 'publication_delay': 'distribution', 'confidence_histogram': 'histogram', 'lexical_terms': 'frequency'}
 
 
 class TimeBucketing(BaseModel):

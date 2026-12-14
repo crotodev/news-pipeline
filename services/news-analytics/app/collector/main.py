@@ -166,7 +166,15 @@ class Collector:
             probe=await bounded_probe(storage_result,timeout_s=self.timeout_s)
             states[kind]=probe.state
             if probe.value is not None: storage[kind]=probe.value.free
-        return Snapshot(now,spark,analytics,states,models,storage,latency,times,(self.group,self.generation))
+        partitions=[]
+        for part in broker.value or []:
+            completed_offset=None
+            if db.value is not None:
+                item=completed.get((part.topic,part.partition),{})
+                if bound.get(part.topic)==part.topic_id and part.topic_id and item.get('cluster_generation',self.generation)==self.generation:
+                    completed_offset=item.get('end_offset')
+            partitions.append({'topic':part.topic,'partition':part.partition,'low':part.earliest,'high':part.latest,'completed':completed_offset})
+        return Snapshot(now,spark,analytics,states,models,storage,latency,times,(self.group,self.generation),partitions)
 
 
 def create_app(settings=None):

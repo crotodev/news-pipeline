@@ -5,7 +5,7 @@ import hmac
 from typing import Literal
 from uuid import NAMESPACE_URL,uuid4,uuid5
 from fastapi import APIRouter,Depends,Header,Query,Request
-from pydantic import BaseModel,ConfigDict,Field
+from pydantic import BaseModel,ConfigDict,Field,field_validator
 from sqlalchemy import select,update,func
 from sqlalchemy.dialects.postgresql import insert
 from app.domain.identity import stable_id
@@ -33,7 +33,7 @@ class CrawlCapability(BaseModel):
     max_runtime_seconds: int=3600
     max_requests: int=10000
     concurrency: int=16
-    recovery_policy: str='Interrupted work blocks its source until an operator acknowledges side effects and retries.'
+    recovery_policy: str='Interrupted work blocks its source until its owner retries or an administrator resolves externally verified shutdown.'
 
 
 class CrawlItem(JobItem):
@@ -115,6 +115,63 @@ async def list_crawls(request:Request,actor=Depends(released_actor('read')),
             run_id=run_identity(item['id'],item['epoch']) if item['epoch'] else None,
             elapsed_seconds=progress.get('elapsed_seconds',0),worker_outcome=result.get('worker_outcome'))
     return page
+
+
+class CrawlResolution(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    expected_epoch: int=Field(ge=1)
+    verified_shutdown: bool
+    reason: str=Field(min_length=1,max_length=160)
+    shutdown_evidence: str=Field(min_length=1,max_length=1000)
+
+    @field_validator('verified_shutdown')
+    @classmethod
+    def confirmed(cls, value):
+        if value is not True: raise ValueError('External worker and child shutdown must be verified')
+        return value
+
+    @field_validator('reason','shutdown_evidence')
+    @classmethod
+    def nonempty(cls,value):
+        if not value.strip(): raise ValueError('Required evidence')
+        return value.strip()
+
+
+class InterruptedCrawl(BaseModel):
+    id: str
+    owner_id: str
+    epoch: int
+    spider: str
+    worker: str
+    finished_at: datetime | None
+    worker_outcome: str | None
+
+
+class InterruptedCrawls(BaseModel):
+    request_id: str
+    items: list[InterruptedCrawl]
+    truncated: bool
+
+
+@router.get(BASE+'/interrupted', response_model=InterruptedCrawls)
+async def interrupted_crawls(request:Request, actor=Depends(released_actor('admin'))):
+    from app.jobs.store import job_attempts
+    async with request.app.state.session_factory() as session:
+        rows=(await session.execute(select(job_table.c.id,job_table.c.owner_id,job_table.c.epoch,
+            job_table.c.payload['spider'].astext.label('spider'),job_attempts.c.worker,
+            job_attempts.c.finished_at,job_table.c.result['worker_outcome'].astext.label('worker_outcome'))
+            .join(job_attempts,(job_attempts.c.job_id==job_table.c.id)&(job_attempts.c.attempt==job_table.c.epoch))
+            .where(job_table.c.kind==JobKind.CRAWL,job_table.c.state=='interrupted')
+            .order_by(job_table.c.updated_at,job_table.c.id).limit(101))).mappings().all()
+    return {'request_id':request.state.request_id,'items':rows[:100],'truncated':len(rows)>100}
+
+
+@router.post(BASE+'/{id}/resolve-interrupted', response_model=JobResponse)
+async def resolve_interrupted(id:str,spec:CrawlResolution,request:Request,
+        actor=Depends(released_actor('admin')),jobs=Depends(store)):
+    item=await jobs.resolve_interrupted_crawl(actor,id,epoch=spec.expected_epoch,reason=spec.reason,
+        shutdown_evidence=spec.shutdown_evidence,request_id=request.state.request_id)
+    return {'request_id':request.state.request_id,'item':item}
 
 
 def present_schedule(row):

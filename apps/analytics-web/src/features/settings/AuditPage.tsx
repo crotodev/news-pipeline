@@ -1,3 +1,4 @@
+import { Instant } from "../operations/OperationsShared";
 import { useState } from "react";
 import {
   Panel,
@@ -28,7 +29,9 @@ function AuditResults({ filters }: { filters: string }) {
                 <tbody>
                   {query.data.items.map((e) => (
                     <tr key={e.id}>
-                      <td>{e.created_at}</td>
+                      <td>
+                        <Instant value={e.created_at} />
+                      </td>
                       <td>
                         {e.actor_id ?? "System worker"}
                         <br />

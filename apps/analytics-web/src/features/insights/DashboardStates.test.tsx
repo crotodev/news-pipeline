@@ -175,8 +175,12 @@ it("retains last evidence after failed refresh and surfaces the typed request pr
   await userEvent.click(
     screen.getByRole("button", { name: "Refresh Article volume" }),
   );
-  expect(await screen.findByText("Observations are stale")).toBeVisible();
-  expect(screen.getByText(/Query timed out.*request failure/)).toBeVisible();
+  expect(
+    (await screen.findAllByText("Observations are stale"))[0],
+  ).toBeVisible();
+  expect(
+    screen.getAllByText(/Query timed out.*request failure/)[0],
+  ).toBeVisible();
   expect(screen.getByText("Article volume adapter")).toBeVisible();
 });
 
@@ -186,4 +190,31 @@ it("names the selected completeness field in its definition tooltip", async () =
   expect(
     screen.getByText("All filtered rows Field: sentiment_label."),
   ).toBeInTheDocument();
+});
+
+it("refreshes all panels with one exact window across an hourly boundary", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-10-17T12:59:59Z"));
+    const state = mount();
+    await screen.findByText("Article volume adapter");
+    const requests = () =>
+      state.fetcher.mock.calls
+        .filter(([p]) => String(p).endsWith("/query"))
+        .map(([, o]) => JSON.parse(String(o?.body)));
+    expect(new Set(requests().map((r) => r.filters.to))).toEqual(
+      new Set(["2026-10-17T12:59:59.000Z"]),
+    );
+    state.fetcher.mockClear();
+    vi.setSystemTime(new Date("2026-10-17T13:00:01Z"));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Refresh Article volume" }),
+    );
+    await waitFor(() => expect(requests()).toHaveLength(4));
+    expect(new Set(requests().map((r) => r.filters.to))).toEqual(
+      new Set(["2026-10-17T13:00:01.000Z"]),
+    );
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -26,6 +26,29 @@
         "title": "AccountAccess",
         "type": "object"
       },
+      "ActiveIncident": {
+        "properties": {
+          "cause": {
+            "title": "Cause",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "cause"
+        ],
+        "title": "ActiveIncident",
+        "type": "object"
+      },
       "AlertCatalog": {
         "properties": {
           "analytics": {
@@ -930,6 +953,7 @@
               "category_proportion",
               "field_completeness",
               "latency_distribution",
+              "publication_delay",
               "confidence_histogram",
               "lexical_terms"
             ],
@@ -3416,7 +3440,7 @@
             "type": "integer"
           },
           "recovery_policy": {
-            "default": "Interrupted work blocks its source until an operator acknowledges side effects and retries.",
+            "default": "Interrupted work blocks its source until its owner retries or an administrator resolves externally verified shutdown.",
             "title": "Recovery Policy",
             "type": "string"
           },
@@ -3753,6 +3777,40 @@
           "spider"
         ],
         "title": "CrawlPayload",
+        "type": "object"
+      },
+      "CrawlResolution": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_epoch": {
+            "minimum": 1.0,
+            "title": "Expected Epoch",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "shutdown_evidence": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Shutdown Evidence",
+            "type": "string"
+          },
+          "verified_shutdown": {
+            "title": "Verified Shutdown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expected_epoch",
+          "verified_shutdown",
+          "reason",
+          "shutdown_evidence"
+        ],
+        "title": "CrawlResolution",
         "type": "object"
       },
       "CrawlSchedule": {
@@ -4983,6 +5041,28 @@
       },
       "EventView": {
         "properties": {
+          "article_event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Article Event Id"
+          },
+          "article_revision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Article Revision Id"
+          },
           "batch_id": {
             "anyOf": [
               {
@@ -5887,6 +5967,90 @@
         "title": "IntegrationStatus",
         "type": "object"
       },
+      "InterruptedCrawl": {
+        "properties": {
+          "epoch": {
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "owner_id": {
+            "title": "Owner Id",
+            "type": "string"
+          },
+          "spider": {
+            "title": "Spider",
+            "type": "string"
+          },
+          "worker": {
+            "title": "Worker",
+            "type": "string"
+          },
+          "worker_outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Outcome"
+          }
+        },
+        "required": [
+          "id",
+          "owner_id",
+          "epoch",
+          "spider",
+          "worker",
+          "finished_at",
+          "worker_outcome"
+        ],
+        "title": "InterruptedCrawl",
+        "type": "object"
+      },
+      "InterruptedCrawls": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InterruptedCrawl"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "request_id",
+          "items",
+          "truncated"
+        ],
+        "title": "InterruptedCrawls",
+        "type": "object"
+      },
       "JobActivity": {
         "properties": {
           "history": {
@@ -6622,6 +6786,7 @@
               "category_proportion",
               "field_completeness",
               "latency_distribution",
+              "publication_delay",
               "confidence_histogram",
               "lexical_terms"
             ],
@@ -7158,6 +7323,70 @@
         "title": "NoteWrite",
         "type": "object"
       },
+      "ObservedComparison": {
+        "properties": {
+          "comparison_state": {
+            "title": "Comparison State",
+            "type": "string"
+          },
+          "current_receipts": {
+            "title": "Current Receipts",
+            "type": "integer"
+          },
+          "from": {
+            "format": "date-time",
+            "title": "From",
+            "type": "string"
+          },
+          "last_successful_delivery": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Successful Delivery"
+          },
+          "prior_from": {
+            "format": "date-time",
+            "title": "Prior From",
+            "type": "string"
+          },
+          "prior_receipts": {
+            "title": "Prior Receipts",
+            "type": "integer"
+          },
+          "prior_receipts_per_second": {
+            "title": "Prior Receipts Per Second",
+            "type": "number"
+          },
+          "receipts_per_second": {
+            "title": "Receipts Per Second",
+            "type": "number"
+          },
+          "to": {
+            "format": "date-time",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "prior_from",
+          "current_receipts",
+          "prior_receipts",
+          "receipts_per_second",
+          "prior_receipts_per_second",
+          "last_successful_delivery",
+          "comparison_state"
+        ],
+        "title": "ObservedComparison",
+        "type": "object"
+      },
       "OperationalCoverage": {
         "properties": {
           "detail": {
@@ -7403,6 +7632,13 @@
       },
       "OverviewView": {
         "properties": {
+          "active_incidents": {
+            "items": {
+              "$ref": "#/components/schemas/ActiveIncident"
+            },
+            "title": "Active Incidents",
+            "type": "array"
+          },
           "analytics_lag": {
             "anyOf": [
               {
@@ -7430,6 +7666,16 @@
             ],
             "title": "Backlog"
           },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ObservedComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "coverage": {
             "$ref": "#/components/schemas/OperationalCoverage"
           },
@@ -7443,6 +7689,11 @@
           "incidents_available": {
             "default": true,
             "title": "Incidents Available",
+            "type": "boolean"
+          },
+          "incidents_truncated": {
+            "default": false,
+            "title": "Incidents Truncated",
             "type": "boolean"
           },
           "metrics": {
@@ -10489,6 +10740,92 @@
         "title": "SnapshotHistory",
         "type": "object"
       },
+      "SourceDirectory": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/OperationalCoverage"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SourceDirectoryItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "request_id",
+          "as_of",
+          "observed_at",
+          "coverage",
+          "warnings",
+          "items",
+          "truncated"
+        ],
+        "title": "SourceDirectory",
+        "type": "object"
+      },
+      "SourceDirectoryItem": {
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "latest_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "configured",
+          "latest_run"
+        ],
+        "title": "SourceDirectoryItem",
+        "type": "object"
+      },
       "SourceInterval": {
         "additionalProperties": false,
         "properties": {
@@ -11469,6 +11806,8 @@
             "enum": [
               "bar",
               "line",
+              "stacked_bar",
+              "time_heatmap",
               "table",
               "metric"
             ],
@@ -15282,6 +15621,84 @@
         "summary": "Capabilities"
       }
     },
+    "/api/v1/operations/crawls/interrupted": {
+      "get": {
+        "operationId": "interrupted_crawls_api_v1_operations_crawls_interrupted_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterruptedCrawls"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Interrupted Crawls"
+      }
+    },
     "/api/v1/operations/crawls/schedules": {
       "get": {
         "operationId": "list_schedules_api_v1_operations_crawls_schedules_get",
@@ -15597,6 +16014,105 @@
         "summary": "Pause Schedule"
       }
     },
+    "/api/v1/operations/crawls/{id}/resolve-interrupted": {
+      "post": {
+        "operationId": "resolve_interrupted_api_v1_operations_crawls__id__resolve_interrupted_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrawlResolution"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Resolve Interrupted"
+      }
+    },
     "/api/v1/operations/imports": {
       "post": {
         "operationId": "create_import_api_v1_operations_imports_post",
@@ -15661,7 +16177,8 @@
                 "pipeline_status",
                 "spark_backlog",
                 "analytics_lag",
-                "model_latency"
+                "model_latency",
+                "model_serving"
               ],
               "title": "Name",
               "type": "string"
@@ -17441,6 +17958,24 @@
           }
         },
         "summary": "Sources"
+      }
+    },
+    "/api/v1/sources/directory": {
+      "get": {
+        "operationId": "source_directory_api_v1_sources_directory_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDirectory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Source Directory"
       }
     },
     "/api/v1/storage": {

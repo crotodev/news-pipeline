@@ -6,7 +6,7 @@ import httpx
 from app.collector.exporter import REASONS
 from app.schemas.operations import MetricObservation, MetricPoint
 
-METRICS = ("pipeline_analytics_binding", "pipeline_collector_fresh", "pipeline_collector_observed_timestamp_seconds", "pipeline_spark_backlog", "pipeline_analytics_lag", "pipeline_offset_unavailable", "pipeline_state", "pipeline_evidence_timestamp_seconds", "pipeline_probe_latency_ms", "pipeline_model_loaded", "pipeline_storage_bytes", "pipeline_collector_process_cpu_seconds", "pipeline_collector_process_resident_bytes")
+METRICS = ("pipeline_partition_low", "pipeline_partition_high", "pipeline_partition_completed", "pipeline_analytics_binding", "pipeline_collector_fresh", "pipeline_collector_observed_timestamp_seconds", "pipeline_spark_backlog", "pipeline_analytics_lag", "pipeline_offset_unavailable", "pipeline_state", "pipeline_evidence_timestamp_seconds", "pipeline_probe_latency_ms", "pipeline_model_loaded", "pipeline_storage_bytes", "pipeline_collector_process_cpu_seconds", "pipeline_collector_process_resident_bytes")
 CONTROL_NAMES = {"pipeline_collector_fresh", "pipeline_collector_observed_timestamp_seconds"}
 # Vector `or` normally ignores metric names. Controls intentionally share labels,
 # so a bare union silently discards the observation clock. Fixed catalog unions
@@ -26,6 +26,24 @@ CATALOG = {
     "analytics_lag": _union('pipeline_analytics_lag', 'pipeline_offset_unavailable{stage="analytics"}', CONTROLS),
     "model_latency": _union('pipeline_probe_latency_ms{service="model_api"}', CONTROLS),
 }
+SERVING_NAMES = ('serving_target_up','serving_target_observed','serving_requests','serving_items',
+    'serving_errors','serving_samples','serving_p50_seconds','serving_p95_seconds','serving_p99_seconds')
+METRICS += SERVING_NAMES
+
+def named(expression,name):
+    return f'label_replace(({expression}), "__name__", "{name}", "", "")'
+
+CATALOG['model_serving'] = ' or '.join([
+    named('up{job="model-api"}', 'serving_target_up'),
+    named('timestamp(up{job="model-api"})', 'serving_target_observed'),
+    named('sum by (model) (increase(news_model_inference_requests_total{job="model-api"}[5m]))','serving_requests'),
+    named('sum by (model,outcome) (increase(news_model_inference_items_total{job="model-api"}[5m]))','serving_items'),
+    named('sum by (model,scope) (increase(news_model_inference_errors_total{job="model-api"}[5m]))','serving_errors'),
+    named('sum by (model) (increase(news_model_inference_duration_seconds_count{job="model-api"}[5m]))','serving_samples'),
+    *[named(f'histogram_quantile({q}, sum by (model,le) (rate(news_model_inference_duration_seconds_bucket{{job="model-api"}}[5m])))',f'serving_p{percent}_seconds')
+      for q,percent in ((.5,50),(.95,95),(.99,99))]
+]).replace(' or ', ' or on(__name__,model,outcome,scope,job,instance) ')
+
 ALERT_QUERIES = {
     "alert_analytics_coverage": _union('pipeline_analytics_binding', 'pipeline_analytics_lag', 'pipeline_offset_unavailable{stage="analytics"}', 'pipeline_evidence_timestamp_seconds{stage=~"analytics|kafka"}'),
     "alert_spark_backlog": _union('pipeline_spark_backlog', 'pipeline_offset_unavailable{stage="spark"}', 'pipeline_evidence_timestamp_seconds{stage="spark"}'),
@@ -37,12 +55,14 @@ ALERT_QUERIES = {
 CATALOG.update({name: _union(query, CONTROLS) for name, query in ALERT_QUERIES.items()})
 TARGETS = {"spark_backlog": "pipeline_spark_backlog", "analytics_lag": "pipeline_analytics_lag", "model_latency": "pipeline_probe_latency_ms"}
 STAGES = {"spark_backlog": "spark", "analytics_lag": "analytics"}
-LABELS = {"group_name", "cluster_generation", "topic", "stage", "reason", "component", "state", "kind", "storage", "service"}
+LABELS = {"group_name", "cluster_generation", "topic", "stage", "reason", "component", "state", "kind", "storage", "service", "model", "outcome", "scope", "partition"}
 ROUNDING_S = .002  # Prometheus rounds instant evaluation timestamps to milliseconds.
 
 
 def interpret(series, name, *, now, historical):
     """Evaluation timestamps cannot certify that the underlying collector is alive."""
+    if name == "model_serving":
+        return interpret_serving(series, now=now, historical=historical)
     controls = {}
     for point in series:
         if point.name in CONTROL_NAMES:
@@ -86,6 +106,26 @@ def interpret(series, name, *, now, historical):
         values = [point for point in output if point.value is not None]
     state = "insufficient-history" if historical and len({point.timestamp for point in values}) < 2 else "ok"
     return MetricObservation(state=state, observed_at=observed, series=output)
+
+
+def interpret_serving(series, *, now, historical):
+    clocks={(p._scrape_target,p.timestamp):p.value for p in series if p.name=='serving_target_observed'}
+    targets=[p for p in series if p.name=='serving_target_up']
+    observed=datetime.fromtimestamp(max(clocks.values()),timezone.utc) if clocks and all(v is not None for v in clocks.values()) else None
+    if not targets:
+        return MetricObservation(state='unavailable', reason='serving_target_missing')
+    fresh=all(p.value==1 and clocks.get((p._scrape_target,p.timestamp)) is not None and
+        -ROUNDING_S <= ((p.timestamp if historical else now).timestamp()-clocks[(p._scrape_target,p.timestamp)]) <= 30 for p in targets)
+    output=[p for p in series if p.name not in ('serving_target_up','serving_target_observed')]
+    if not fresh:
+        for p in output:p.value=None
+        return MetricObservation(state='unavailable',observed_at=observed,reason='serving_target_down_or_stale',series=output)
+    counts=[p.value for p in output if p.name=='serving_samples' and p.value is not None]
+    if not counts:
+        return MetricObservation(state='empty',observed_at=observed,reason='serving_samples_absent',series=output)
+    if not any(v>0 for v in counts):
+        return MetricObservation(state='empty',observed_at=observed,reason='serving_idle_no_inference_samples',series=output)
+    return MetricObservation(state='ok',observed_at=observed,series=output)
 
 
 async def read_metrics(url, name, *, start=None, end=None, step=30, now=None, client=None):

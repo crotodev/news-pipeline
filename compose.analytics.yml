@@ -155,10 +155,7 @@ services:
     volumes:
       - ${ANALYTICS_INTEGRATION_DIR:-./infra/analytics/local/integrations}:/run/analytics-integrations:ro
     command: [python, -m, app.cli.periodic, tick, "30"]
-    depends_on:
-      <<: *migrated
-      analytics-collector: {condition: service_healthy}
-      prometheus: {condition: service_healthy}
+    depends_on: *migrated
   analytics-purge:
     <<: *backend
     command: [python, -m, app.cli.periodic, purge, "300"]

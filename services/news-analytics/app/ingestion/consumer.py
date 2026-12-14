@@ -44,6 +44,16 @@ def _gap(gaps, start, end, reason):
     return gaps if gap in gaps else [*gaps, gap]
 
 
+def blocking_gaps(coverage):
+    """Only the exact recorded pre-bootstrap prefix lacks a durable obligation.
+
+    Retain it as incomplete coverage for readers and alerts. Old parked histories
+    use the same immutable initial baseline; no cursor movement is needed.
+    """
+    prefix = {'start': 0, 'end': coverage['initial_earliest'], 'reason': 'initial_retention'}
+    return any(gap != prefix or coverage['initial_earliest'] <= 0 for gap in coverage['gaps'])
+
+
 class Ingestor:
     """One-record transactions; Kafka offsets never select the replay cursor."""
     def __init__(self, sessions, *, group: str, generation: str, topic_kinds: dict,
@@ -102,7 +112,7 @@ class Ingestor:
                 await session.execute(update(consumer_offsets).where(identity.where(consumer_offsets))
                     .values(owner_epoch=token.epoch, updated_at=func.clock_timestamp()))
                 await self.leases.lock(session, token, renew=False)
-            return Assignment(token, cursor, status == "gapped")
+            return Assignment(token, cursor, blocking_gaps({**coverage, "gaps": gaps}))
         except BaseException:
             # Session rollback happens before release. DB outage may prevent release;
             # retaining a short-lived lease is safer than masking the original error.
@@ -126,7 +136,7 @@ class Ingestor:
                 raise StaleOwner("partition_epoch_mismatch")
             coverage = (await session.execute(select(consumer_coverage)
                 .where(identity.where(consumer_coverage)))).mappings().one()
-            recovery = coverage["status"] == "gapped"
+            recovery = blocking_gaps(coverage)
             if record.offset > cursor and not recovery:
                 await session.execute(update(consumer_coverage).where(identity.where(consumer_coverage))
                     .values(status="gapped", gaps=_gap(coverage["gaps"], cursor, record.offset, "noncontiguous"),
@@ -148,7 +158,7 @@ class Ingestor:
                     .values(next_offset=next_offset, updated_at=func.clock_timestamp()))
                 await session.execute(update(consumer_coverage).where(identity.where(consumer_coverage))
                     .values(next_offset=next_offset, complete_through=next_offset - 1,
-                            status="complete" if next_offset >= coverage["initial_highwater"] else "catching_up",
+                            status="gapped" if coverage["gaps"] else "complete" if next_offset >= coverage["initial_highwater"] else "catching_up",
                             updated_at=func.clock_timestamp()))
                 if hook:
                     await hook("before_commit")

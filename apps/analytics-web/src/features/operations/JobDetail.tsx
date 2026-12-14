@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useSession } from "../../app/providers";
-import { OperationsDrawer, Status } from "./OperationsShared";
+import { OperationsDrawer, Status, Instant } from "./OperationsShared";
 import {
   useRead,
   useWrite,
@@ -59,7 +59,8 @@ export function JobDetail({
           </h3>
           <p>{item.id}</p>
           <p>
-            Created {item.created_at} · Updated {item.updated_at}
+            Created <Instant value={item.created_at} /> · Updated{" "}
+            <Instant value={item.updated_at} />
           </p>
           {item.error_code && <p role="status">{item.error_code}</p>}
           {item.state === "interrupted" && (
@@ -98,8 +99,14 @@ export function JobDetail({
             <ol>
               {query.data.history.map((a) => (
                 <li key={a.attempt}>
-                  Attempt {a.attempt} · {a.outcome} · {a.started_at}
-                  {a.finished_at && " – " + a.finished_at}
+                  Attempt {a.attempt} · {a.outcome} ·{" "}
+                  <Instant value={a.started_at} />
+                  {a.finished_at && (
+                    <>
+                      {" "}
+                      – <Instant value={a.finished_at} />
+                    </>
+                  )}
                 </li>
               ))}
             </ol>

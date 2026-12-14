@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { NavigateFunction } from "react-router-dom";
 import { useSession } from "../../app/providers";
@@ -10,7 +10,6 @@ import type {
 import { ApiProblem } from "../../lib/api";
 import { queryKeys } from "../../lib/queryKeys";
 import { formatInstant } from "../../lib/filters";
-import { decodeFilters } from "../articles/filterCodec";
 import { DataState } from "../../components/DataState";
 import { Chart } from "../../components/charts/Chart";
 import { MetricCard } from "../../components/charts/MetricCard";
@@ -24,6 +23,7 @@ export type DashboardContext = {
   visible: boolean;
   search: string;
   navigate: NavigateFunction;
+  refresh?: () => void;
 };
 export function AnalyticsPanel({
   title,
@@ -57,17 +57,9 @@ export function AnalyticsPanel({
   const supported = !!definition && definition.dimensions.includes(dimension);
   const query = useQuery({
     queryKey: queryKeys.analytics(spec),
-    queryFn: ({ signal }) => {
-      const {
-        sort: _sort,
-        limit: _limit,
-        cursor: _cursor,
-        ...filters
-      } = decodeFilters(new URLSearchParams(context.search));
-      return api.analyticsQuery({ ...spec, filters }, signal);
-    },
+    queryFn: ({ signal }) => api.analyticsQuery(spec, signal),
     enabled: supported && context.visible && !context.paused,
-    refetchInterval: context.visible && !context.paused ? 12000 : false,
+    refetchInterval: false,
     refetchIntervalInBackground: false,
     staleTime: 0,
   });
@@ -78,7 +70,9 @@ export function AnalyticsPanel({
     },
     [context.search, context.navigate],
   );
-  const data = query.data,
+  const previous = useRef(query.data);
+  if (query.data) previous.current = query.data;
+  const data = query.data || previous.current,
     current = data?.periods.find((period) => period.period === "current"),
     prior = data?.periods.find((period) => period.period === "prior");
   const detail =
@@ -97,7 +91,7 @@ export function AnalyticsPanel({
           observedAt={null}
           detail="This metric and dimension are unavailable in the catalog."
         />
-      ) : query.isPending ? (
+      ) : query.isPending && !data ? (
         <DataState
           state="loading"
           observedAt={null}
@@ -124,12 +118,20 @@ export function AnalyticsPanel({
           )}
           <button
             className="insight-refresh"
-            onClick={() => void query.refetch()}
+            onClick={() =>
+              context.refresh ? context.refresh() : void query.refetch()
+            }
           >
             Refresh {title}
           </button>
           {data && current && (
             <>
+              {!query.data && (
+                <p role="status">
+                  Showing the previous successful interval while refresh is
+                  pending or unavailable.
+                </p>
+              )}
               <p className="insight-observation">
                 As of{" "}
                 <time dateTime={data.as_of}>

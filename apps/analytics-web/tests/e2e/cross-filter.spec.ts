@@ -167,7 +167,8 @@ test("authenticated PostgreSQL chart and keyboard cohorts equal explorer rows an
   ).toBeVisible();
   await page.getByRole("button", { name: "Pause live updates" }).click();
   await Promise.all(pending);
-  const category = queries
+  const category = [...queries]
+    .reverse()
     .find((result) => result.spec.dimension === "category")!
     .periods[0].points.find((point) => point.key === "politics")!;
   const categoryButton = page.getByRole("button", {

@@ -21,7 +21,7 @@ def _measure(rows, spec):
     eligible = literal(True)
     numerator = count
     inferred = case((rows.c.attempt_outcome.is_not(None), rows.c.attempt_inferred_at), else_=rows.c.inferred_at) if spec.filters.grain == 'receipt' else rows.c.inferred_at
-    latency = func.extract('epoch', inferred - rows.c.received_at)
+    latency = func.extract('epoch', rows.c.scraped_at - rows.c.published_at if spec.metric == 'publication_delay' else inferred - rows.c.received_at)
     if spec.metric == 'error_proportion':
         numerator = func.count().filter(rows.c.has_error.is_(True))
     elif spec.metric in {'sentiment_proportion', 'category_proportion'}:
@@ -34,11 +34,11 @@ def _measure(rows, spec):
         if spec.field in {'title', 'author', 'summary', 'source', 'sentiment_label', 'category_label'}:
             present = and_(present, func.length(func.trim(column)) > 0)
         numerator = func.count().filter(present)
-    elif spec.metric == 'latency_distribution':
+    elif spec.metric in {'latency_distribution', 'publication_delay'}:
         eligible = and_(latency.is_not(None), latency >= 0)
     denominator = func.count().filter(eligible)
     columns = [count.label('sample_count'), denominator.label('eligible_count'), numerator.label('numerator')]
-    if spec.metric == 'latency_distribution':
+    if spec.metric in {'latency_distribution', 'publication_delay'}:
         columns += [func.min(latency).filter(eligible).label('min'), func.percentile_cont(0.5).within_group(latency).filter(eligible).label('p50'), func.percentile_cont(0.95).within_group(latency).filter(eligible).label('p95'), func.max(latency).filter(eligible).label('max')]
     return columns
 
@@ -78,12 +78,12 @@ def _point(row, spec, *, key=None, drilldown=None):
         value = numerator / eligible if eligible else None
         if not eligible:
             state = 'insufficient_data'
-    elif spec.metric == 'latency_distribution':
+    elif spec.metric in {'latency_distribution', 'publication_delay'}:
         value = float(row['p50']) if row['p50'] is not None else None
         if not eligible:
             state = 'insufficient_data'
     result = dict(key=key, value=value, state=state, sample_count=sample, eligible_count=eligible, numerator=numerator, drilldown=drilldown)
-    if spec.metric == 'latency_distribution':
+    if spec.metric in {'latency_distribution', 'publication_delay'}:
         result['distribution'] = {k: float(row[k]) if row[k] is not None else None for k in ('min', 'p50', 'p95', 'max')}
     return result
 

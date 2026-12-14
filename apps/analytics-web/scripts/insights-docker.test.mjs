@@ -22,6 +22,7 @@ function fixture(t, failedService) {
   function docker(file, args) {
     assert.equal(file, "docker");
     assert.equal(args[0], "compose");
+    if (args.includes("logs")) return { status: 0 };
     const project = args[args.indexOf("-p") + 1];
     const action = args.find((arg) => ["up", "down"].includes(arg));
     const service = action === "up" ? args.at(-1) : null;
@@ -109,7 +110,7 @@ for (const [event, code] of [
     const cleanup = await setup();
     const [terminate] = state.hooks(event);
     assert.equal(typeof terminate, "function");
-    assert.throws(() => terminate(), new RegExp("Process exit " + code));
+    assert.doesNotThrow(() => terminate()); // runner keeps ownership of signal/report finalization
     state.assertOnlyRetained();
     cleanup();
     assert.deepEqual(

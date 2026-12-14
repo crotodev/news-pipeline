@@ -1,3 +1,4 @@
+import { PartitionDiagnostics } from "./PartitionDiagnostics";
 import { useState } from "react";
 import { DataState } from "../../components/DataState";
 import { useOperations } from "../operations/useOperations";
@@ -28,6 +29,7 @@ export function StreamingPage() {
         asOf={data?.as_of}
         zone={ops.zone}
       />
+      <PartitionDiagnostics />
       <p className="ops-intro">
         Completed source offsets describe Spark progress. Analytics durable
         cursors and Kafka consumer group commits are separate evidence.

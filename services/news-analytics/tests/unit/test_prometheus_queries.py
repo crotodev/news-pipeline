@@ -100,3 +100,26 @@ async def test_storage_freshness_and_clock_belong_to_same_scrape_target():
     for duplicate in (fresh, observed):
         ambiguous = await read([cpu, fresh, observed, duplicate], "storage_status")
         assert ambiguous.series[0].value is None
+
+
+@pytest.mark.parametrize('state', ['ok','idle','down','missing','stale'])
+def test_serving_inference_has_independent_target_freshness_and_counts(state):
+    from app.queries.prometheus import interpret_serving,CATALOG
+    from app.schemas.operations import MetricPoint
+    from datetime import datetime,timezone,timedelta
+    now=datetime.now(timezone.utc)
+    points=[]
+    def point(name,value,labels=None):
+        p=MetricPoint(name=name,value=value,labels=labels or {},timestamp=now)
+        p._scrape_target=('model-api','fixture:9000')
+        points.append(p)
+    if state!='missing':
+        point('serving_target_up',0 if state=='down' else 1)
+        point('serving_target_observed',(now-timedelta(seconds=60 if state=='stale' else 0)).timestamp())
+    point('serving_samples',0 if state=='idle' else 12,{'model':'sentiment'})
+    point('serving_p95_seconds',None if state=='idle' else 1.2,{'model':'sentiment'})
+    result=interpret_serving(points,now=now,historical=False)
+    assert result.state==('ok' if state=='ok' else 'empty' if state=='idle' else 'unavailable')
+    if state in ('down','stale'):assert all(p.value is None for p in result.series)
+    assert 'sum by (model,le)' in CATALOG['model_serving']
+    assert 'scope' in CATALOG['model_serving'] and 'pipeline_probe' not in CATALOG['model_serving']

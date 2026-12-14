@@ -112,6 +112,7 @@ try {
   },65000);
   assert(!docker("top",container("scraper-control"),"-eo","pid,args").includes("crawl.py --spider"));
   assert.equal((await api("jobs/"+id+"/retry",{},headers)).status,409);
+  assert.equal(activity.worker_outcome, null);
   console.log(JSON.stringify({job_id:id,state:activity.item.state,outcome:activity.worker_outcome,
     original_child_reaped:true,retry_without_ack:409}));
   }

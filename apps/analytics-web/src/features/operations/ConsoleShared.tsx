@@ -41,13 +41,23 @@ export function useWrite() {
 export function RequestState({
   query,
 }: {
-  query: { isPending: boolean; error: Error | null; data?: unknown };
+  query: {
+    isPending: boolean;
+    error: Error | null;
+    data?: unknown;
+    restart?: () => void;
+  };
 }) {
   if (query.error)
     return (
       <p role="alert">
         {query.error.message}
         {query.data ? " · Showing the last successful read." : ""}
+        {query.restart && (
+          <button type="button" onClick={query.restart}>
+            Restart from first page
+          </button>
+        )}
       </p>
     );
   return query.isPending ? <p role="status">Loading…</p> : null;
@@ -105,7 +115,16 @@ export function usePaged<
       />
     </>
   );
-  return { query, controls };
+  return {
+    query: {
+      ...query,
+      restart: () => {
+        setCursor(null);
+        if (!cursor) void query.refetch();
+      },
+    },
+    controls,
+  };
 }
 export function Panel({
   title,

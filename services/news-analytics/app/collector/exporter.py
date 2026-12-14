@@ -23,6 +23,7 @@ class Snapshot:
     latency: dict[str,float]=field(default_factory=dict)
     evidence_times: dict[str,datetime]=field(default_factory=dict)
     analytics_binding: tuple[str,str] | None = None
+    partitions: list[dict] = field(default_factory=list)
 
 
 def render(snapshot, *, now=None, freshness_s=30):
@@ -50,6 +51,9 @@ def render(snapshot, *, now=None, freshness_s=30):
         if snapshot.analytics_binding:
             group, generation = snapshot.analytics_binding
             sample("pipeline_analytics_binding", 1, group_name=group, cluster_generation=generation)
+        for part in snapshot.partitions:
+            for field in ('low','high','completed'):
+                sample('pipeline_partition_'+field,part.get(field),topic=part['topic'],partition=str(part['partition']))
         for stage,values in (("spark",snapshot.spark),("analytics",snapshot.analytics)):
             for topic,value in values.items():
                 sample("pipeline_"+("spark_backlog" if stage=="spark" else "analytics_lag"),value.value,topic=topic)

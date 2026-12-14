@@ -1,3 +1,4 @@
+import { SourceDirectory } from "./SourceDirectory";
 import { IncidentLink } from "../alerts/IncidentLink";
 import { useState } from "react";
 import { DataState } from "../../components/DataState";
@@ -26,6 +27,7 @@ export function SourcesPage() {
         asOf={data?.as_of}
         zone={ops.zone}
       />
+      <SourceDirectory />
       <p className="ops-intro">
         Expected schedules stay separate from observed activity. Completed
         one-shot sources can be idle; expired heartbeats never erase completed

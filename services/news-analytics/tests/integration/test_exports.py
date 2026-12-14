@@ -29,7 +29,7 @@ def spec(**extra):
     return {'filters':{'from':'2026-10-01T00:00:00Z','to':'2026-11-01T00:00:00Z'},'columns':['title'],'format':'csv','confirm_large':True,**extra}
 
 @pytest.mark.asyncio
-async def test_exports_registered_and_owned_downloads(auth_env,tmp_path):
+async def test_exports_registered_and_owned_downloads(auth_env,tmp_path,monkeypatch,capsys):
     app,client,factory,jobs=await configure(auth_env,tmp_path)
     from app.repositories.articles import ArticleRepository
     from app.jobs.worker import Worker
@@ -57,7 +57,29 @@ async def test_exports_registered_and_owned_downloads(auth_env,tmp_path):
     async with factory() as session:
         await session.execute(text("UPDATE artifacts SET expires_at=clock_timestamp()-interval '1 second'"));await session.commit()
     assert (await client.get(download)).status_code==410
-    assert await app.state.artifact_storage.purge()==1
+    # TTL denies download but does not grant permission to unlink retained bytes.
+    from app.jobs import main as maintenance
+    from types import SimpleNamespace
+    monkeypatch.setattr(maintenance,'Settings',lambda:app.state.settings)
+    monkeypatch.setattr(maintenance,'create_engine',lambda settings:factory.kw['bind'])
+    await maintenance.run(SimpleNamespace(command='purge'))
+    assert capsys.readouterr().out.strip()=='0'
+    assert list(tmp_path.iterdir())
+    from app.config import RetentionPolicy
+    from app.models.access import integration_settings
+    from app.jobs.retention import RETENTION_ID
+    from sqlalchemy.dialects.postgresql import insert
+    app.state.settings.retention_policy = RetentionPolicy(artifacts=True)
+    async with factory() as session, session.begin():
+        await session.execute(insert(integration_settings).values(id=RETENTION_ID, kind='retention', enabled=True,
+            version=1, public_config={'raw_payload_days':None,'artifacts':False}).on_conflict_do_update(
+                index_elements=['id'], set_={'enabled':True,'public_config':{'raw_payload_days':None,'artifacts':False}}))
+    assert await app.state.artifact_storage.purge()==0
+    async with factory() as session, session.begin():
+        from sqlalchemy import update
+        await session.execute(update(integration_settings).where(integration_settings.c.id==RETENTION_ID).values(public_config={'raw_payload_days':None,'artifacts':True}))
+    await maintenance.run(SimpleNamespace(command='purge'))
+    assert capsys.readouterr().out.strip()=='1'
     assert (await client.get(download)).status_code==410
     assert list(tmp_path.iterdir())==[]
 
@@ -306,6 +328,8 @@ async def test_prepared_crash_recovery_rejects_expired_artifact_before_and_after
     job = (await client.get(f'/api/v1/jobs/{job_id}')).json()['item']
     assert job['state'] == 'failed' and job['error_code'] == 'artifact_expired' and job['artifact_id'] is None
     assert path.read_bytes() == before
+    from app.config import RetentionPolicy
+    storage.settings.retention_policy = RetentionPolicy(artifacts=True)
     assert await storage.purge() == 1
     assert not path.exists()
     response = await client.post(f'/api/v1/jobs/{job_id}/retry', json={})

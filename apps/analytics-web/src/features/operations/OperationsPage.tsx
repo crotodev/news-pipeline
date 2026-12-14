@@ -1,3 +1,4 @@
+import { InterruptedCrawls } from "./InterruptedCrawls";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../../app/providers";
@@ -96,6 +97,7 @@ export function OperationsPage() {
           <p>Manage your jobs and daily crawl schedules.</p>
         </div>
       </header>
+      {identity?.permissions.includes("admin") && <InterruptedCrawls />}
       <div className="console-toolbar">
         <button
           disabled={!operate || !cap.data?.configured}

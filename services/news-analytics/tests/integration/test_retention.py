@@ -3,7 +3,15 @@ import os
 import pytest
 from sqlalchemy import select,func
 from test_auth import auth_env
-from test_history_import import configured,queued
+from test_history_import import configured as import_configured,queued
+
+async def configured(env,tmp_path):
+    result=await import_configured(env,tmp_path)
+    from app.models.access import users
+    from sqlalchemy import update
+    async with result[2]() as session,session.begin():
+        await session.execute(update(users).where(users.c.id=='owner').values(role='admin'))
+    return result
 pytestmark=[pytest.mark.integration,pytest.mark.skipif(os.getenv('ANALYTICS_INTEGRATION')!='1',reason='isolated PostgreSQL')]
 
 @pytest.mark.asyncio
@@ -248,3 +256,32 @@ async def test_retention_api_rejects_caller_policy_and_reports_blocked_details(a
     assert response.json()['policy']['raw_payload']=='disabled'
     assert (await client.post('/api/v1/operations/retention',json={'article_days':1},headers={'Idempotency-Key':'bad-policy'})).status_code==422
     assert (await client.post('/api/v1/operations/retention',json={},headers={'Idempotency-Key':'disabled'})).status_code==503
+
+
+@pytest.mark.asyncio
+async def test_manual_retention_demoted_admin_cannot_execute_or_retry(auth_env,tmp_path):
+    from app.models.access import users
+    from app.models.articles import ingest_receipts
+    from app.jobs.worker import Worker
+    from app.jobs.runtime import registry
+    from app.jobs.store import JobStore
+    from app.jobs.handlers import JobKind
+    from app.config import RetentionPolicy
+    from app.auth.permissions import Principal
+    from app.api.problems import Problem
+    from sqlalchemy import update,text
+    env=await configured(auth_env,tmp_path)
+    importer,_=await queued(env)
+    await Worker(importer,'import').run_once()
+    env[0].state.settings.retention_policy=RetentionPolicy(raw_payload_days=1)
+    store=JobStore(env[2],registry(env[0].state.settings,env[2],env[2],None))
+    actor=Principal('owner','owner@example.test','admin')
+    job=await store.enqueue(actor,JobKind.RETENTION,{},idempotency_key='manual-revoked',request_id='test')
+    async with env[2]() as session,session.begin():
+        await session.execute(update(users).where(users.c.id=='owner').values(role='operator'))
+        await session.execute(update(ingest_receipts).values(received_at=text("now()-interval '10 days'")))
+    await Worker(store,'retention').run_once()
+    async with env[2]() as session:
+        assert await session.scalar(select(ingest_receipts.c.payload_expired_at)) is None
+    with pytest.raises(Problem) as failure:await store.retry(actor,job['id'],request_id='retry')
+    assert failure.value.status==403

@@ -16,6 +16,9 @@ export default function setup() {
     "compose.analytics-insights-test.yml",
   ];
 
+  if (process.env.ANALYTICS_TEST_SERVING === "1")
+    args.push("-f", "compose.analytics-serving-test.yml");
+  process.env.ANALYTICS_INSIGHTS_PROJECT = project;
   function compose(options, timeout) {
     const result = spawnSync("docker", [...args, ...options], {
       cwd: root,
@@ -50,8 +53,8 @@ export default function setup() {
     }
   }
 
-  const onInterrupt = () => process.exit(130);
-  const onTerminate = () => process.exit(143);
+  const onInterrupt = () => onExit(130);
+  const onTerminate = () => onExit(143);
   // The Playwright runner owns cleanup even if startup is interrupted or a subprocess exits.
   process.once("exit", onExit);
   process.once("SIGINT", onInterrupt);
@@ -59,6 +62,19 @@ export default function setup() {
 
   try {
     compose(["up", "-d", "--wait", "--wait-timeout", "30", "postgres"], 45_000);
+    if (process.env.ANALYTICS_TEST_SERVING === "1")
+      compose(
+        [
+          "up",
+          "-d",
+          "--wait",
+          "--wait-timeout",
+          "90",
+          "news-model-api",
+          "prometheus",
+        ],
+        120_000,
+      );
     compose(
       [
         "up",
@@ -73,6 +89,11 @@ export default function setup() {
       180_000,
     );
   } catch (startupError) {
+    spawnSync("docker", [...args, "logs", "--tail", "80", "tests"], {
+      cwd: root,
+      stdio: "inherit",
+      windowsHide: true,
+    });
     try {
       cleanup();
     } catch (cleanupError) {

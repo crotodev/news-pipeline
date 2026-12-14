@@ -178,13 +178,16 @@ class ArtifactStorage:
         return item,path
 
     async def purge(self):
-        """Explicit operator cleanup preserves identities and expiry explanations."""
-        from app.jobs.retention import expire_artifacts
+        """Periodic cleanup obeys locked effective policy; TTL only denies downloads."""
+        from app.jobs.retention import expire_artifacts, effective_policy
         from app.auth.audit import record_audit
         async with self.factory() as session,session.begin():
+            policy, version = await effective_policy(session, self.settings, lock=True)
+            if not policy.artifacts:
+                return 0
             await session.execute(select(func.pg_advisory_xact_lock(220022)))
-            count=await expire_artifacts(session,self.root(),1000)
+            count=await expire_artifacts(session,self.root(),policy.chunk_rows)
             if count:
                 await record_audit(session,actor_id=None,action='retention.expire_artifacts',target='artifacts',
-                    request_id='operator-purge',after={'expired':count})
+                    request_id='operator-purge',after={'expired':count,'policy_version':version})
             return count

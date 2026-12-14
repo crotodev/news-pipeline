@@ -27,6 +27,12 @@ export function SourceComparison({ context }: { context: DashboardContext }) {
         dimension="source"
         context={context}
       />
+      <AnalyticsPanel
+        title="Publication-to-scrape delay"
+        metric="publication_delay"
+        dimension="source"
+        context={context}
+      />
     </div>
   );
 }

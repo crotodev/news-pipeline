@@ -1,4 +1,5 @@
 """Authoritative bounded operational read contracts."""
+from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
@@ -35,6 +36,8 @@ class EventView(BaseModel):
     run_id: str | None
     checkpoint_generation: str | None
     batch_id: int | None
+    article_event_id: str | None = None
+    article_revision_id: str | None = None
     message_preview: str
 
 class SinkView(BaseModel):
@@ -136,3 +139,32 @@ class OverviewView(Envelope):
     metrics: MetricsView
     backlog: float | None = None
     analytics_lag: float | None = None
+    comparison: ObservedComparison | None = None
+    active_incidents: list["ActiveIncident"] = Field(default_factory=list)
+    incidents_truncated: bool = False
+
+
+class SourceDirectoryItem(BaseModel):
+    source_id: str
+    configured: bool
+    latest_run: RunView | None
+
+class SourceDirectory(Envelope):
+    items: list[SourceDirectoryItem]
+    truncated: bool
+
+class ObservedComparison(BaseModel):
+    from_: datetime = Field(alias='from')
+    to: datetime
+    prior_from: datetime
+    current_receipts: int
+    prior_receipts: int
+    receipts_per_second: float
+    prior_receipts_per_second: float
+    last_successful_delivery: datetime | None
+    comparison_state: str
+
+class ActiveIncident(BaseModel):
+    id: str
+    state: str
+    cause: str

@@ -129,54 +129,115 @@ def _json(value, *, assume_utc):
     raise ValueError('archive_column_type')
 
 
-def read_chunk(settings,entry,archive,cursor,limit):
-    """PyArrow batches are bounded; resume skips decoded batches without retaining them."""
-    import pyarrow.parquet as pq
-    json_datetime = partial(_json, assume_utc=entry.format == 'committed')
-    start=0
-    for file in archive.files:
-        if cursor>=start+file.rows:
-            start+=file.rows
-            continue
-        path=contained(settings.import_roots[entry.root],file.relative)
-        with path.open('rb') as stream:
-            if path.stat().st_size!=file.size or hashlib.file_digest(stream,'sha256').hexdigest()!=file.sha256:
+class ArchiveReader:
+    """One sequential decoder per attempt; restart skips whole row groups.
+
+    The source mount must be read-only. Each file is hashed before traversal and
+    on completion; inode/size/mtime/ctime are checked around every chunk and
+    before its fenced commit, detecting replacements and in-place mutations.
+    """
+    def __init__(self, settings, entry, archive):
+        self.settings,self.entry,self.archive=settings,entry,archive
+        self.stream=None
+        self.iterator=None
+        self.position=None
+        self.file=None
+        self.path=None
+        self.signature=None
+
+    @staticmethod
+    def fingerprint(stat):
+        return (stat.st_dev,stat.st_ino,stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns)
+
+    def verify(self):
+        if self.stream is not None:
+            import os
+            path=contained(self.settings.import_roots[self.entry.root],self.file.relative)
+            if (self.fingerprint(path.stat()) != self.signature
+                    or self.fingerprint(os.fstat(self.stream.fileno())) != self.signature):
                 raise ValueError('archive_content_changed')
-            stream.seek(0)
-            parquet=pq.ParquetFile(stream)
-            skipped=0;result=[]
-            for batch in parquet.iter_batches(batch_size=limit):
-                if skipped+batch.num_rows<=cursor-start:
-                    skipped+=batch.num_rows
-                    continue
-                for index,row in enumerate(batch.to_pylist(maps_as_pydicts='strict')):
-                    number=skipped+index
-                    if number<cursor-start:continue
-                    if isinstance(row.get('_pipeline'), str):
-                        try:
-                            row['_pipeline'] = json.loads(row['_pipeline'])
-                        except ValueError:
-                            pass  # Shared validation quarantines invalid source metadata.
-                    source_analysis = None
-                    if isinstance(row.get('llm_analysis'), str):
-                        try:
-                            analysis = decode_analysis_json(row['llm_analysis'])
-                        except ValueError:
-                            pass  # Keep invalid or over-limit optional output as text.
-                        else:
-                            if isinstance(analysis, dict):
-                                # Preserve the projection wire and keep the original for evidence.
-                                source_analysis = row['llm_analysis']
-                                row['llm_analysis'] = analysis
-                    wire=json.dumps(row,ensure_ascii=False,separators=(',',':'),allow_nan=False,default=json_datetime).encode()
-                    result.append((file,number,wire,json.loads(wire),source_analysis))
-                    if len(result)==limit:break
-                if result:break
-                skipped+=batch.num_rows
-            stream.seek(0)
-            if hashlib.file_digest(stream,'sha256').hexdigest()!=file.sha256:raise ValueError('archive_content_changed')
+
+    def close(self):
+        if self.stream is not None:
+            self.stream.close()
+            self.stream=None
+        self.iterator=None
+
+    def open(self,file,offset,limit):
+        import pyarrow.parquet as pq
+        self.close()
+        self.file=file
+        self.path=contained(self.settings.import_roots[self.entry.root],file.relative)
+        self.signature=self.fingerprint(self.path.stat())
+        self.stream=self.path.open('rb')
+        if self.signature[2]!=file.size or hashlib.file_digest(self.stream,'sha256').hexdigest()!=file.sha256:
+            raise ValueError('archive_content_changed')
+        self.verify()
+        self.stream.seek(0)
+        parquet=pq.ParquetFile(self.stream)
+        skipped=0;groups=[]
+        for group in range(parquet.metadata.num_row_groups):
+            count=parquet.metadata.row_group(group).num_rows
+            if skipped+count <= offset:
+                skipped+=count
+            else:
+                groups=list(range(group,parquet.metadata.num_row_groups))
+                break
+        def rows():
+            number=skipped
+            for batch in parquet.iter_batches(batch_size=limit,row_groups=groups):
+                for row in batch.to_pylist(maps_as_pydicts='strict'):
+                    if number>=offset:yield number,row
+                    number+=1
+        self.iterator=iter(rows())
+
+    def read(self,cursor,limit):
+        start=0
+        for file in self.archive.files:
+            if cursor < start+file.rows:break
+            start+=file.rows
+        else:
+            return []
+        if self.position != cursor or self.file != file or self.iterator is None:
+            self.open(file,cursor-start,limit)
+        self.verify()
+        json_datetime=partial(_json,assume_utc=self.entry.format=='committed')
+        result=[]
+        from itertools import islice
+        for number,row in islice(self.iterator,limit):
+            if isinstance(row.get('_pipeline'), str):
+                try:
+                    row['_pipeline'] = json.loads(row['_pipeline'])
+                except ValueError:
+                    pass  # Shared validation quarantines invalid source metadata.
+            source_analysis = None
+            if isinstance(row.get('llm_analysis'), str):
+                try:
+                    analysis = decode_analysis_json(row['llm_analysis'])
+                except ValueError:
+                    pass  # Keep invalid or over-limit optional output as text.
+                else:
+                    if isinstance(analysis, dict):
+                        # Preserve the projection wire and keep the original for evidence.
+                        source_analysis = row['llm_analysis']
+                        row['llm_analysis'] = analysis
+            wire=json.dumps(row,ensure_ascii=False,separators=(',',':'),allow_nan=False,default=json_datetime).encode()
+            result.append((file,number,wire,json.loads(wire),source_analysis))
+        self.position=cursor+len(result)
+        self.verify()
+        if self.position==start+file.rows:
+            self.stream.seek(0)
+            if hashlib.file_digest(self.stream,'sha256').hexdigest()!=file.sha256:
+                raise ValueError('archive_content_changed')
+            self.verify()
         return result
-    return []
+
+
+def read_chunk(settings,entry,archive,cursor,limit,reader=None):
+    if reader is not None:return reader.read(cursor,limit)
+    reader=ArchiveReader(settings,entry,archive)
+    try:return reader.read(cursor,limit)
+    finally:reader.close()
 
 
 async def _locked(session,context,ident):
@@ -185,10 +246,11 @@ async def _locked(session,context,ident):
     prior = (await session.execute(select(import_manifests).where(import_manifests.c.id==ident).with_for_update())).mappings().one_or_none()
     # Keep the heartbeat free to renew while this attempt waits for the catalog.
     await context.lock_effect(session)
+    await context.store.authorize_effect(session, context.lease)
     return prior
 
 
-async def _run_import(context,payload,settings):
+async def _run_import(context,payload,settings,readers):
     entry=settings.import_catalog.get(payload.catalog_id)
     if entry is None or catalog_hash(settings,entry)!=payload.config_hash:raise ValueError('archive_catalog_changed')
     ident=stable_id('archive-manifest-v1',payload.catalog_id,payload.config_hash)
@@ -223,12 +285,14 @@ async def _run_import(context,payload,settings):
             await session.execute(insert(import_manifests).values(id=ident,path_id=payload.catalog_id,file_hash=archive.identity,status='running',coverage=coverage)
                 .on_conflict_do_update(index_elements=['id'],set_={'file_hash':archive.identity,'status':'running','coverage':coverage,'updated_at':func.now()}))
     if mismatch:raise ValueError('archive_content_changed')
+    reader=ArchiveReader(settings,entry,archive)
+    readers.append(reader)
     while True:
         await context.checkpoint()
         async with factory() as session:
             cursor=await session.scalar(select(import_manifests.c.row_cursor).where(import_manifests.c.id==ident))
         try:
-            chunk=await asyncio.to_thread(read_chunk,settings,entry,archive,cursor,settings.import_chunk_rows)
+            chunk=await asyncio.to_thread(read_chunk,settings,entry,archive,cursor,settings.import_chunk_rows,reader)
         except (OSError,ValueError,TypeError):
             async with factory() as session,session.begin():
                 prior=await _locked(session,context,ident)
@@ -238,6 +302,7 @@ async def _run_import(context,payload,settings):
             prior=await _locked(session,context,ident)
             if prior['file_hash']!=archive.identity:raise ValueError('archive_content_changed')
             if prior['row_cursor']!=cursor:continue
+            reader.verify()
             coverage=dict(prior['coverage']);coverage['error_code']=None
             repo=ArticleRepository(session)
             for file,number,wire,row,source_analysis in chunk:
@@ -264,12 +329,14 @@ async def _run_import(context,payload,settings):
             # The heartbeat cannot renew our locked job row during projection.
             # Roll back the receipts and checkpoint together if its lease elapsed.
             await context.lock_effect(session)
+            reader.verify()
         if done:return None
 
 
 async def run_import(context,payload,settings):
+    readers=[]
     try:
-        return await _run_import(context,payload,settings)
+        return await _run_import(context,payload,settings,readers)
     except Exception:
         ident=stable_id('archive-manifest-v1',payload.catalog_id,payload.config_hash)
         try:
@@ -284,6 +351,8 @@ async def run_import(context,payload,settings):
             # Lost/cancelled leases or storage outages cannot publish a new state.
             pass
         raise
+    finally:
+        for reader in readers:reader.close()
 
 
 def import_handler(settings):

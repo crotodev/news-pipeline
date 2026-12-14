@@ -17,7 +17,7 @@ export function ContentDashboard() {
     navigate = useNavigate();
   const [params, setParams] = useSearchParams(),
     search = params.toString();
-  const [anchor] = useState(() => new Date()),
+  const [anchor, setAnchor] = useState(() => new Date()),
     [paused, setPaused] = useState(false),
     [visible, setVisible] = useState(
       () => document.visibilityState !== "hidden",
@@ -46,6 +46,11 @@ export function ContentDashboard() {
     if (paused || !visible)
       void client.cancelQueries({ queryKey: ["analytics"] });
   }, [paused, visible, client]);
+  useEffect(() => {
+    if (paused || !visible) return;
+    const timer = window.setInterval(() => setAnchor(new Date()), 12000);
+    return () => window.clearInterval(timer);
+  }, [paused, visible]);
   const catalog = useQuery({
     queryKey: queryKeys.analyticsCatalog,
     queryFn: ({ signal }) => api.analyticsCatalog(signal),
@@ -64,6 +69,7 @@ export function ContentDashboard() {
           visible,
           search: "?" + search,
           navigate,
+          refresh: () => setAnchor(new Date()),
         }
       : null;
   return (

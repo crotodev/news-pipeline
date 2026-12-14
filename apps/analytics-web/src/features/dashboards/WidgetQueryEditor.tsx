@@ -28,7 +28,7 @@ export function validateWidget(
   if (q.label && q.label.length > 128)
     return "Labels allow at most 128 characters.";
   const chart = widget.config?.chart || "bar";
-  if (chart === "line" && dimension !== "time")
+  if ((chart === "line" || chart === "time_heatmap") && dimension !== "time")
     return "Line charts require time grouping.";
   if (
     chart === "metric" &&
@@ -228,12 +228,25 @@ export function WidgetQueryEditor({
                     drilldown: "exact_when_supported",
                   } as const),
                   ...draft.config,
-                  chart: e.target.value as "bar" | "line" | "table" | "metric",
+                  chart: e.target.value as
+                    | "bar"
+                    | "line"
+                    | "stacked_bar"
+                    | "time_heatmap"
+                    | "table"
+                    | "metric",
                 },
               })
             }
           >
-            {["bar", "line", "table", "metric"].map((c) => (
+            {[
+              "bar",
+              "line",
+              "stacked_bar",
+              "time_heatmap",
+              "table",
+              "metric",
+            ].map((c) => (
               <option key={c}>{c}</option>
             ))}
           </select>
